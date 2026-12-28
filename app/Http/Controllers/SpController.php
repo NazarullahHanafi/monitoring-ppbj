@@ -2395,7 +2395,7 @@ class SpController extends Controller
 
         foreach ([
             'Penyerahan barang' => $penyerahanText,
-            'Denda' => '1% (Satu permil) perihal keterlambatan dari jumlah harga sebelum pajak',
+            'Denda' => '1‰ (Satu permil) perihal keterlambatan dari jumlah harga sebelum pajak',
             'Tempat Penyerahan Barang' => 'PT. SUCOFINDO (PERSERO) Jl. Jend. A. Yani No.79',
         ] as $key => $val) {
             $ct = $section->addTable($noBdrTbl);
@@ -2489,7 +2489,7 @@ class SpController extends Controller
             'Asli Bukti Penerimaan Gudang (BPG)',
             'Asli Surat Jalan',
             'Nomor Rekening Bank Perusahaan Saudara',
-            'Asli Surat Pemesanan yang telah ditandatangani oleh kedua belah pihak dan bermatrai cukup',
+            'Asli Surat Pemesanan yang telah ditandatangani oleh kedua belah pihak dan bermeterai cukup',
         ];
 
         $docTbl = $payVal->addTable($noBdrTbl);
