@@ -7,7 +7,7 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 try {
-    $input = json_decode(stream_get_contents(STDIN, 32768), true, flags: JSON_THROW_ON_ERROR);
+    $input = json_decode(stream_get_contents(STDIN, 16777216), true, flags: JSON_THROW_ON_ERROR);
     $root = realpath($argv[1] ?? '');
     if (! $root || ! is_file($root.'/bootstrap/app.php') || ! is_file($root.'/vendor/autoload.php')) {
         throw new RuntimeException('archive_root');
@@ -24,6 +24,11 @@ try {
     $kind = $input['kind'] ?? '';
     if (! in_array($kind, ['archive_document', 'archive_attachment'], true)) {
         throw new RuntimeException('kind');
+    }
+    if (($input['action'] ?? '') === 'index_pages') {
+        $saved = $app->make(App\Services\ArchivePageIndex::class)->import($input['rows']);
+        echo json_encode(['saved' => $saved], JSON_THROW_ON_ERROR);
+        exit(0);
     }
     $attachment = $kind === 'archive_attachment';
     $model = $attachment ? new App\Models\DokumenAttachment : new App\Models\Dokumen;

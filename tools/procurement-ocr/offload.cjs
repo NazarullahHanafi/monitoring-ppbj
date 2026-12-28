@@ -21,11 +21,18 @@ function capture(command, args, options = {}) {
         child.stdin.end(options.input || '');
     });
 }
+// Shared hosting may resolve /home4 to /home2. Trust only the physical directory
+// printed by the authenticated shell after cd, never a path supplied by a job.
+function physicalRoot(remote, line) {
+    if (!/^\/home\d*\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+$/.test(line)
+        || line.slice(line.indexOf('/', 1)) !== remote.slice(remote.indexOf('/', 1))) throw Error('invalid_worker_root');
+    return line;
+}
 async function pass(config, root) {
     const ssh = config.ssh || 'ssh', scp = config.scp || 'scp';
-    const args = ['-i', config.key, '-p', String(config.port), '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=15', `${config.user}@${config.host}`, `cd ${config.remote} && php artisan procurement:search-offload --no-ansi`];
+    const args = ['-i', config.key, '-p', String(config.port), '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=15', `${config.user}@${config.host}`, `cd ${config.remote} && pwd -P && php artisan procurement:search-offload --no-ansi`];
     return new Promise((resolve, reject) => {
-        const child = spawn(ssh, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });let processing = Promise.resolve(), done, failed = false;
+        const child = spawn(ssh, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });let processing = Promise.resolve(), done, remoteRoot, failed = false;
         child.stdin.on('error', () => { failed = true; });
         const timer = setTimeout(() => child.kill(), 250000);
         child.stderr.on('data', () => {});child.on('error', () => { clearTimeout(timer); reject(Error('ssh_worker')); });
@@ -33,10 +40,14 @@ async function pass(config, root) {
         lines.on('line', line => {
             processing = processing.then(async () => {
                 if (line.length > 65536) throw Error('invalid_worker_packet');
+                if (!remoteRoot) {
+                    remoteRoot = physicalRoot(config.remote, line);
+                    return;
+                }
                 const job = JSON.parse(line);
                 if (job.type !== 'ocr') { done = job; return; }
                 if (!/^[a-f0-9]{32}$/.test(job.id) || !/^[a-f0-9]{64}$/.test(job.checksum) || job.bytes > 30 * 1024 * 1024 || job.bytes <= 0
-                    || path.posix.dirname(job.path) !== config.remote + '/storage/app/private/procurement-search/work' || !/\/(?:[a-f0-9]{32}\.bin|asset-[a-f0-9]{32}\.image)$/.test(job.path)
+                    || path.posix.dirname(job.path) !== remoteRoot + '/storage/app/private/procurement-search/work' || !/\/(?:[a-f0-9]{32}\.bin|asset-[a-f0-9]{32}\.image)$/.test(job.path)
                     || !['pdf', 'jpg', 'jpeg', 'png', 'bmp', 'webp', 'gif'].includes(job.extension) || !Number.isSafeInteger(job.start) || job.start < 1 || job.start > 2000) throw Error('invalid_worker_job');
                 const local = path.join(root, job.checksum + '.bin');
                 try {
@@ -82,9 +93,18 @@ async function main() {
                 if (result.type === 'done' && !result.worked) await new Promise(resolve => setTimeout(resolve, 60000));
                 else if (result.type === 'busy') await new Promise(resolve => setTimeout(resolve, 15000));
                 else await new Promise(resolve => setTimeout(resolve, 1500));
-            } catch (_) { errors++;process.stdout.write(JSON.stringify({ at: new Date().toISOString(), type: 'transport_retry', attempt: errors }) + '\n');if (errors >= 3) break;await new Promise(resolve => setTimeout(resolve, 15000)); }
+            } catch (_) {
+                errors++;
+                process.stdout.write(JSON.stringify({ at: new Date().toISOString(), type: 'transport_retry', attempt: errors }) + '\n');
+                if (errors >= 3 && Date.now() < deadline) {
+                    // Survive intermittent SSH interruptions without a tight reconnect loop.
+                    await new Promise(resolve => setTimeout(resolve, Math.min(300000, deadline - Date.now(), 30000 * 2 ** Math.min(4, errors - 3))));
+                } else if (errors < 3) {
+                    await new Promise(resolve => setTimeout(resolve, 15000));
+                }
+            }
         }
     } finally { if (fs.readFileSync(lock, 'utf8') === String(process.pid)) fs.unlinkSync(lock); }
 }
 if (require.main === module) main().catch(() => { process.stderr.write('PRIVATE_OFFLOAD_WORKER_STOPPED\n');process.exitCode = 1; });
-module.exports = { validate, pass };
+module.exports = { validate, pass, physicalRoot };

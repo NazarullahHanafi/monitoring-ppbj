@@ -32,6 +32,36 @@ class ProcurementUnifiedSearchTest extends TestCase
         Http::preventStrayRequests();
     }
 
+    public function test_numbers_are_whole_tokens_even_with_expanded_word_search(): void
+    {
+        $first = $this->pr('PR-0163');
+        $next = $this->pr('PR-01630');
+        $writer = app(ProcurementSearchWriter::class);
+        foreach ([$first, $next] as $pr) {
+            $writer->source('ppbj', (string) $pr->id, 'PR', $pr->ppbj_no, 'pompa '.$pr->ppbj_no, '', [$pr->id], hash('sha256', $pr->ppbj_no));
+        }
+        $this->search('pomp 0163')->assertJsonPath('total', 1)->assertJsonPath('rows.0.id', $first->id);
+        $this->search('0163')->assertJsonPath('total', 1)->assertJsonPath('rows.0.id', $first->id);
+    }
+
+    public function test_archive_sync_sends_late_pages_and_flags_partial_scans(): void
+    {
+        config(['procurement_search.enabled' => true, 'procurement_search.archive_root' => base_path()]);
+        $writer = app(ProcurementSearchWriter::class);
+        $id = $writer->source('archive_attachment', '17', 'Scan', 'PR-0163', '', '', [], hash('sha256', 'revision'), true);
+        $writer->passages($id, [['page' => 15, 'text' => 'pompa sentrifugal']]);
+        DB::table('procurement_search_sources')->where('id', $id)->update([
+            'state' => 'partial', 'pages' => 30, 'checksum' => hash('sha256', 'file'), 'updated_at' => now()->subMinutes(2),
+        ]);
+        $bridge = $this->mock(ProcurementArchiveBridge::class);
+        $bridge->shouldReceive('call')->once()->withArgs(fn ($packet) => $packet['action'] === 'index_pages'
+            && $packet['rows'][0]['key'] === '17' && $packet['rows'][0]['pages'][15] === 'pompa sentrifugal'
+            && $packet['rows'][0]['review'] && $packet['rows'][0]['total'] === 30)
+            ->andReturn(['saved' => 1]);
+        $this->artisan('procurement:sync-archive-pages --all')->assertSuccessful();
+        $this->artisan('procurement:sync-archive-pages')->assertSuccessful();
+    }
+
     private function pr(string $number = 'PKB/PR-26/CON/1201'): Ppbj
     {
         return Ppbj::create(['ppbj_no' => $number, 'uraian' => 'Rincian sesuai lampiran', 'tgl_ppbj' => '2026-11-10', 'portofolio' => 'CON', 'buyer' => 'Nazar']);

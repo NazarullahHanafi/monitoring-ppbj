@@ -49,8 +49,14 @@ class ProcurementUnifiedSearch
     private function termMatch($query, array $words, string $lexical): void
     {
         foreach ($words as $word) {
-            foreach ($lexical === 'exact' ? [$word] : ProcurementSearchText::equivalents($word) as $equivalent) {
-                $query->orWhere('term', $lexical === 'exact' ? '=' : 'like', $equivalent.($lexical === 'exact' ? '' : '%'));
+            // A PR sequence or quantity must never expand into a longer number.
+            if ($lexical === 'exact' || ctype_digit($word)) {
+                $query->orWhere('term', '=', $word);
+
+                continue;
+            }
+            foreach (ProcurementSearchText::equivalents($word) as $equivalent) {
+                $query->orWhere('term', 'like', $equivalent.'%');
             }
         }
     }

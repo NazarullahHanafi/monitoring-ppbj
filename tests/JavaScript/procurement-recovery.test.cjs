@@ -27,3 +27,12 @@ test('illumination recovery preserves canvas extent and provides opaque OCR inpu
     const rgba = output.getContext('2d').getImageData(0, 0, 500, 300).data;assert.ok(rgba.some((value, i) => i % 4 !== 3 && value < 100));assert.ok(rgba.every((value, i) => i % 4 !== 3 || value === 255));
     output.width = output.height = canvas.width = canvas.height = 0;
 });
+
+test('only the authenticated physical home alias may change in an OCR job', () => {
+    const { physicalRoot } = require('../../tools/procurement-ocr/offload.cjs');
+    const remote = '/home4/reader/application';
+    assert.equal(physicalRoot(remote, '/home2/reader/application'), '/home2/reader/application');
+    for (const dir of ['/home2/other/application', '/home2/reader/other', '/tmp/reader/application', '/home4/reader/../application']) {
+        assert.throws(() => physicalRoot(remote, dir), /invalid_worker_root/);
+    }
+});

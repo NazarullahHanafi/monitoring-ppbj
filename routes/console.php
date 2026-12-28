@@ -86,3 +86,9 @@ Schedule::command('queue:work database --queue=notifications,telegram --stop-whe
     ->everyMinute()
     ->withoutOverlapping(2)
     ->runInBackground();
+
+Schedule::command('procurement:sync-archive-pages')
+    ->everyFiveMinutes()
+    ->when(fn () => config('procurement_search.enabled') && config('procurement_search.archive_root'))
+    ->withoutOverlapping(15)
+    ->runInBackground();
