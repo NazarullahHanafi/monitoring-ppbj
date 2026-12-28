@@ -32,6 +32,26 @@ class ProcurementUnifiedSearchTest extends TestCase
         Http::preventStrayRequests();
     }
 
+    public function test_metadata_edit_preserves_pages_only_for_the_same_verified_bytes(): void
+    {
+        $writer = app(ProcurementSearchWriter::class);
+        $id = $writer->source('archive_document', '79', 'Scan', 'PR-0199', 'lama pompa', '', [], hash('sha256', 'before'), true);
+        $writer->passages($id, [['page' => 12, 'text' => 'pompa sentrifugal']]);
+        $checksum = hash('sha256', 'original bytes');
+        DB::table('procurement_search_sources')->where('id', $id)->update([
+            'state' => 'partial', 'page' => 12, 'pages' => 20, 'checksum' => $checksum,
+        ]);
+        $writer->source('archive_document', '79', 'Scan baru', 'PR-0199', 'baru', '', [], hash('sha256', 'after'), true, true, '', $checksum);
+        $this->assertDatabaseHas('procurement_search_sources', ['id' => $id, 'page' => 12, 'state' => 'partial', 'label' => 'Scan baru']);
+        $this->assertDatabaseMissing('procurement_search_terms', ['source_id' => $id, 'term' => 'lama']);
+        $this->assertDatabaseHas('procurement_search_terms', ['source_id' => $id, 'term' => 'baru', 'first_page' => 0]);
+        $this->assertDatabaseHas('procurement_search_terms', ['source_id' => $id, 'term' => 'pompa', 'first_page' => 12]);
+        $writer->source('archive_document', '79', 'Scan baru', 'PR-0199', 'baru', '', [], hash('sha256', 'replacement'), true, true, '', hash('sha256', 'replacement'));
+        $this->assertDatabaseMissing('procurement_search_passages', ['source_id' => $id]);
+        $this->assertDatabaseMissing('procurement_search_terms', ['source_id' => $id, 'term' => 'sentrifugal']);
+        $this->assertDatabaseHas('procurement_search_sources', ['id' => $id, 'state' => 'pending', 'checksum' => null]);
+    }
+
     public function test_numbers_are_whole_tokens_even_with_expanded_word_search(): void
     {
         $first = $this->pr('PR-0163');

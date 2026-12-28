@@ -7,39 +7,62 @@ use Illuminate\Support\Facades\DB;
 
 class ProcurementSearchWriter
 {
-    public function source(string $kind, string $key, string $label, string $reference, string $metadata, string $content, array $prIds, string $fingerprint, bool $file = false, bool $active = true, string $archivePr = ''): int
+    public function source(string $kind, string $key, string $label, string $reference, string $metadata, string $content, array $prIds, string $fingerprint, bool $file = false, bool $active = true, string $archivePr = '', ?string $archiveChecksum = null): int
     {
-        return DB::transaction(function () use ($kind, $key, $label, $reference, $metadata, $content, $prIds, $fingerprint, $file, $active, $archivePr) {
+        return DB::transaction(function () use ($kind, $key, $label, $reference, $metadata, $content, $prIds, $fingerprint, $file, $active, $archivePr, $archiveChecksum) {
             $old = DB::table('procurement_search_sources')->where('kind', $kind)->where('source_key', $key)->lockForUpdate()->first();
             if ($old && $old->fingerprint === $fingerprint && (bool) $old->active === $active) {
                 DB::table('procurement_search_sources')->where('id', $old->id)->update(['verified_at' => now()]);
                 $id = $old->id;
             } else {
-                $values = ['kind' => $kind, 'source_key' => $key, 'label' => mb_substr($label, 0, 255), 'reference' => mb_substr($reference, 0, 255), 'archive_pr' => mb_substr($archivePr, 0, 255),
-                    'metadata_text' => mb_substr($metadata, 0, 8000), 'content' => $active ? mb_substr($content, 0, config('procurement_search.max_text')) : '',
-                    'fingerprint' => $fingerprint, 'active' => $active, 'state' => $file ? 'pending' : 'ready',
-                    'page' => 0, 'pages' => null, 'attempts' => 0, 'error' => null, 'retry_at' => null, 'checksum' => null,
-                    'reading_engine' => null, 'reading_confidence' => null,
-                    'passages_version' => true, 'reader_revision' => 2,
-                    'queued_at' => $file && $active ? now() : null,
-                    'priority_until' => $file && $active ? now()->addMinutes(15) : null,
-                    'priority_pages' => $file && $active ? 4 : 0,
-                    'failure_code' => null, 'recovery_round' => 0, 'coverage_state' => 'unchecked',
-                    'indexed_pages' => null, 'problem_pages' => null, 'coverage_checked_at' => null,
+                $description = ['kind' => $kind, 'source_key' => $key, 'label' => mb_substr($label, 0, 255), 'reference' => mb_substr($reference, 0, 255), 'archive_pr' => mb_substr($archivePr, 0, 255),
+                    'metadata_text' => mb_substr($metadata, 0, 8000),
+                    'fingerprint' => $fingerprint,
                     'verified_at' => now(), 'updated_at' => now()];
-                if ($old) {
+                // A label, PR link or storage path can change independently of
+                // the scan. Reuse pages only after checking the live file hash.
+                $sameBytes = $file && $active && $old && $old->active && $old->passages_version
+                    && in_array($kind, ['archive_document', 'archive_attachment'], true)
+                    && preg_match('/^[a-f0-9]{64}$/D', (string) $archiveChecksum)
+                    && hash_equals((string) $old->checksum, $archiveChecksum);
+                if ($sameBytes) {
                     $id = $old->id;
-                    DB::table('procurement_search_sources')->where('id', $id)->update($values);
-                    DB::table('procurement_search_terms')->where('source_id', $id)->delete();
-                    DB::table('procurement_search_passages')->where('source_id', $id)->delete();
-                    DB::table('procurement_search_links')->where('source_id', $id)->delete();
+                    DB::table('procurement_search_sources')->where('id', $id)->update($description);
+                    DB::table('procurement_search_terms')->where('source_id', $id)->where('first_page', 0)->delete();
+                    $this->terms($id, $description['metadata_text']);
+                    // Terms formerly shared with metadata need their first page restored.
+                    $removed = array_diff(ProcurementSearchText::words($old->metadata_text ?? ''), ProcurementSearchText::words($description['metadata_text']));
+                    if ($removed) {
+                        $this->restorePageTerms($id, $removed);
+                    }
                 } else {
-                    $id = DB::table('procurement_search_sources')->insertGetId($values + ['created_at' => now()]);
-                }
-                if ($active) {
-                    $this->terms($id, $values['metadata_text'].' '.$values['content']);
+                    $values = $description + [
+                        'content' => $active ? mb_substr($content, 0, config('procurement_search.max_text')) : '',
+                        'active' => $active, 'state' => $file ? 'pending' : 'ready',
+                        'page' => 0, 'pages' => null, 'attempts' => 0, 'error' => null, 'retry_at' => null, 'checksum' => null,
+                        'reading_engine' => null, 'reading_confidence' => null,
+                        'passages_version' => true, 'reader_revision' => 2,
+                        'queued_at' => $file && $active ? now() : null,
+                        'priority_until' => $file && $active ? now()->addMinutes(15) : null,
+                        'priority_pages' => $file && $active ? 4 : 0,
+                        'failure_code' => null, 'recovery_round' => 0, 'coverage_state' => 'unchecked',
+                        'indexed_pages' => null, 'problem_pages' => null, 'coverage_checked_at' => null,
+                    ];
+                    if ($old) {
+                        $id = $old->id;
+                        DB::table('procurement_search_sources')->where('id', $id)->update($values);
+                        DB::table('procurement_search_terms')->where('source_id', $id)->delete();
+                        DB::table('procurement_search_passages')->where('source_id', $id)->delete();
+                        DB::table('procurement_search_links')->where('source_id', $id)->delete();
+                    } else {
+                        $id = DB::table('procurement_search_sources')->insertGetId($values + ['created_at' => now()]);
+                    }
+                    if ($active) {
+                        $this->terms($id, $values['metadata_text'].' '.$values['content']);
+                    }
                 }
             }
+
             $prIds = $active ? array_values(array_unique(array_map('intval', $prIds))) : [];
             $links = DB::table('procurement_search_links')->where('source_id', $id)->pluck('inferred', 'ppbj_id');
             $remove = $links->filter(fn ($inferred, $pr) => ! $active || (! $inferred && ! in_array((int) $pr, $prIds, true)))->keys()->all();
@@ -53,6 +76,22 @@ class ProcurementSearchWriter
 
             return (int) $id;
         });
+    }
+
+    private function restorePageTerms(int $id, array $missing): void
+    {
+        $pages = DB::table('procurement_search_passages')->where('source_id', $id)
+            ->select('page', 'content')->orderBy('page')->lazy(5);
+        foreach ($pages as $page) {
+            $found = array_intersect($missing, ProcurementSearchText::words($page->content ?? '', true));
+            if ($found) {
+                $this->terms($id, implode(' ', $found), (int) $page->page);
+                $missing = array_diff($missing, $found);
+                if (! $missing) {
+                    break;
+                }
+            }
+        }
     }
 
     public function terms(int $sourceId, string $text, int $page = 0): void

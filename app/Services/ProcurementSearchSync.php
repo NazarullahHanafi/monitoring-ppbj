@@ -93,7 +93,7 @@ class ProcurementSearchSync
                 $active = $row['active'];
                 $metadata = implode(' ', [$row['label'], $row['reference'], $row['pr'], $row['metadata']]);
                 $fingerprint = hash('sha256', $metadata.'|'.$row['version']);
-                $id = $this->writer->source($kind, $row['key'], $row['label'], $row['reference'], $metadata, '', $ids, $fingerprint, true, $active, $row['pr']);
+                $id = $this->writer->source($kind, $row['key'], $row['label'], $row['reference'], $metadata, '', $ids, $fingerprint, true, $active, $row['pr'], $row['content_hash'] ?? null);
                 if (($row['availability'] ?? '') === 'missing') {
                     DB::table('procurement_search_sources')->where('id', $id)->update(['failure_code' => 'missing_file', 'coverage_state' => 'review', 'coverage_checked_at' => now(), 'error' => 'File tercatat di arsip, tetapi berkas sumber belum tersedia. Pulihkan file asli dari cadangan.']);
                 }

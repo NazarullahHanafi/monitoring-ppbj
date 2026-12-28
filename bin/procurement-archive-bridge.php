@@ -63,7 +63,7 @@ try {
             'module' => $attachment ? (string) $row->source_module : '',
             'download_target' => $active ? Illuminate\Support\Facades\URL::temporarySignedRoute($attachment ? 'api.archive.attachment.download' : 'api.archive.download', now()->addMinutes(15), [$attachment ? 'attachment' : 'dokumen' => $row->id]) : null,
             'metadata' => mb_substr(implode(' ', array_filter([$parent?->perihal, $parent?->pengirim, $attachment ? $row->notes : $row->catatan, $meta['deskripsi'] ?? null, $meta['nama_vendor'] ?? null], 'is_string')), 0, 8000),
-            'version' => hash('sha256', json_encode($version, JSON_INVALID_UTF8_SUBSTITUTE))];
+            'content_hash' => $version[2], 'version' => hash('sha256', json_encode($version, JSON_INVALID_UTF8_SUBSTITUTE))];
     };
     if (($input['action'] ?? '') === 'manifest') {
         $recent = min(20, max(0, (int) ($input['recent_limit'] ?? 0)));
