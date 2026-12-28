@@ -55,8 +55,9 @@ class OffloadProcurementSearch extends Command
             app(ProcurementReadingReviews::class)->next();
             $processor = new ProcurementStdioOcrProcessor(app(ProcurementArchiveBridge::class), app(ProcurementSearchWriter::class));
             $worked = $processor->next();
+            $published = $processor->publishArchive();
             $progress = $sync->progress();
-            $this->line(json_encode(['type' => 'done', 'worked' => $worked, 'waiting' => $progress['waiting'], 'stored_pages' => $progress['coverage']['stored_pages'], 'checked_at' => $progress['checked_at']]));
+            $this->line(json_encode(['type' => 'done', 'worked' => $worked, 'published' => $published, 'waiting' => $progress['waiting'], 'stored_pages' => $progress['coverage']['stored_pages'], 'checked_at' => $progress['checked_at']]));
 
             return self::SUCCESS;
         } finally {

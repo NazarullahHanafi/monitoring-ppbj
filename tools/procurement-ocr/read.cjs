@@ -15,9 +15,10 @@ async function read(input) {
     const deep = input.profile === 'deep';
     const maxPixels = Math.max(1000000, Math.min(deep ? 8000000 : 4000000, Number(input.max_pixels) || 4000000));
     const canvasLib = require('@napi-rs/canvas');
-    let worker, retries = 0;
+    const vision = input.localVision === true && require('./vision.cjs').paths() ? require('./vision.cjs') : null;
+    let worker, retries = 0, visionUsed = false;
     const started = performance.now();
-    async function recognize(canvas) {
+    async function recognize(canvas, native = '') {
         if (!worker) {
             const { createWorker } = require('tesseract.js');
             worker = await createWorker('ind+eng', 1, {
@@ -28,23 +29,40 @@ async function read(input) {
         // Documents have columns, tables and scattered labels; SINGLE_BLOCK loses them.
         await worker.setParameters({ tessedit_pageseg_mode: '3' });
         let result = score((await worker.recognize(canvas.toBuffer('image/png'), { rotateAuto: true })).data);
+        const evidence = [native, result.text];
         // One optional retry for the entire pass, only for difficult, non-blank scans.
         if (result.confidence < 55 && retries < 1 && performance.now()-started < 20000 && enhance(canvas)) {
             retries++;
             await worker.setParameters({ tessedit_pageseg_mode: '11' });
             const candidate = score((await worker.recognize(canvas.toBuffer('image/png'), { rotateAuto: true })).data);
+            evidence.push(candidate.text);
             if (candidate.text && (!result.text || candidate.confidence > result.confidence)) result = candidate;
         }
-        if (deep && (result.confidence < 75 || result.text.replace(/\s/g, '').length < 80) && performance.now() - started < 90000) {
+        // First pass favors coverage. Deep repairs still use the full raster.
+        // Start vision at most once per batch, leaving room to commit the OCR.
+        if (vision && !visionUsed && (input.repair === true || result.confidence < 40 || result.text.replace(/\s/g, '').length < 40)
+            && performance.now() - started < 60000) {
+            visionUsed = true;
+            try {
+                const extra = await vision.recover(canvas, canvasLib, root, result.text, evidence.join('\n'),
+                    Math.min(80000, Math.round(119000 - (performance.now() - started))));
+                if (extra) {
+                    return { text: mergeText(result.text, extra), confidence: Math.min(54, result.confidence), engine: 'glm-ocr-local' };
+                }
+            } catch (_) {
+                // Model failure retains the original OCR. Never log page content.
+            }
+        }
+        if (deep && (!vision || input.repair === true || result.confidence < 55) && (result.confidence < 75 || result.text.replace(/\s/g, '').length < 80) && performance.now() - started < 90000) {
             const cleaned = prepare(canvas, canvasLib);
             try {
                 await worker.setParameters({ tessedit_pageseg_mode: '6' });
                 const candidate = score((await worker.recognize(cleaned.toBuffer('image/png'), { rotateAuto: true })).data);
                 if (candidate.text && candidate.confidence > result.confidence) result = candidate;
-                if (result.confidence < 65 && performance.now() - started < 100000) {
+                if (result.confidence < 65 && performance.now() - started < 80000) {
                     const chunks = [];
                     for (const region of regions(cleaned.width, cleaned.height)) {
-                        if (performance.now() - started >= 120000) break;
+                        if (performance.now() - started >= 100000) break;
                         await worker.setParameters({ tessedit_pageseg_mode: '11' });
                         const part = score((await worker.recognize(cleaned.toBuffer('image/png'), { rectangle: { left: region.x, top: region.y, width: region.width, height: region.height } })).data);
                         if (part.text && part.confidence >= 55) chunks.push(part);
@@ -71,8 +89,8 @@ async function read(input) {
             ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
             const result = await recognize(canvas);
             canvas.width = canvas.height = 0;
-            return { ...result, page: 1, pages: 1, done: true, unreadable: !result.text || result.confidence < 55 ? 1 : 0, engine: 'tesseract-7-ind-eng',
-                passages: [{ ...result, page: 1, engine: 'tesseract-7-ind-eng' }] };
+            return { ...result, page: 1, pages: 1, done: true, unreadable: !result.text || result.confidence < 55 ? 1 : 0, engine: result.engine || 'tesseract-7-ind-eng',
+                passages: [{ ...result, page: 1, engine: result.engine || 'tesseract-7-ind-eng' }] };
         }
         if (extension !== 'pdf') throw Error('unsupported_format');
         const requireFromHere = createRequire(__filename);
@@ -100,11 +118,11 @@ async function read(input) {
         for (let pageNumber = start; pageNumber <= end; pageNumber++) {
             // Return a contiguous prefix to the host rather than losing a slow
             // batch to the SSH timeout. The next pass resumes at this exact page.
-            if (deep && pageNumber > start && (performance.now() - started >= 35000 || process.memoryUsage().rss >= 520 * 1024 * 1024)) {
+            if (deep && pageNumber > start && (visionUsed || performance.now() - started >= 35000 || process.memoryUsage().rss >= 520 * 1024 * 1024)) {
                 end = pageNumber - 1;
                 break;
             }
-            let pageConfidence = null, pageOcr = false;
+            let pageConfidence = null, pageOcr = false, pageEngine;
             let page, text = '';
             try {
                 page = await pdf.getPage(pageNumber);
@@ -117,13 +135,14 @@ async function read(input) {
                 const imageOps = ['paintImageXObject', 'paintInlineImageXObject', 'paintImageMaskXObject', 'paintImageXObjectRepeat', 'paintInlineImageXObjectGroup', 'paintImageMaskXObjectRepeat', 'paintImageMaskXObjectGroup'].map(name => pdfjs.OPS[name]).filter(Number.isInteger);
                 const hasImage = operators.fnArray.some(op => imageOps.includes(op));
                 const normal = page.getViewport({ scale: 1 });
-                if (text.replace(/\s/g, '').length < 40 || (hasImage && (deep || text.length < 250)) || largeRaster(operators, pdfjs.OPS, normal.width*normal.height)) {
+                if (text.replace(/\s/g, '').length < 40 || (hasImage && ((deep && (!vision || input.repair === true)) || text.length < 250)) || largeRaster(operators, pdfjs.OPS, normal.width*normal.height)) {
                     const scale = Math.min(deep ? 4.2 : 2.5, Math.sqrt(maxPixels / (normal.width * normal.height)));
                     const viewport = page.getViewport({ scale });
                     const canvas = canvasLib.createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
                     try {
                         await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-                        const result = await recognize(canvas);
+                        const result = await recognize(canvas, text);
+                        pageEngine = result.engine;
                         text = mergeText(text, result.text);
                         confidence = confidence === null ? result.confidence : Math.min(confidence, result.confidence);
                         pageConfidence = result.confidence; pageOcr = true;
@@ -132,7 +151,7 @@ async function read(input) {
                     ocr = true;
                 }
                 if (text.length > 1000000) throw Error('page_text_limit');
-                passages.push({ page: pageNumber, text, confidence: pageConfidence, engine: pageOcr ? 'pdfjs-6-tesseract-7' : 'pdfjs-6-text' });
+                passages.push({ page: pageNumber, text, confidence: pageConfidence, engine: pageEngine || (pageOcr ? 'pdfjs-6-tesseract-7' : 'pdfjs-6-text') });
                 if (text.trim()) parts.push(`[Halaman ${pageNumber}]\n${text}`);
                 else unreadable++;
             } catch (error) {
@@ -144,7 +163,7 @@ async function read(input) {
             } finally { if (page) page.cleanup(); }
         }
         return { text: parts.join('\n\n'), passages, page: end, pages: pdf.numPages, done: end >= pdf.numPages, unreadable, confidence,
-            engine: ocr ? 'pdfjs-6-tesseract-7' : 'pdfjs-6-text' };
+            engine: passages.some(p => p.engine === 'glm-ocr-local') ? 'glm-ocr-local' : (ocr ? 'pdfjs-6-tesseract-7' : 'pdfjs-6-text') };
     } finally {
         if (worker) await worker.terminate().catch(() => {});
         if (task) await task.destroy().catch(() => {});

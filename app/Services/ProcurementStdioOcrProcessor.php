@@ -24,7 +24,7 @@ class ProcurementStdioOcrProcessor extends ProcurementOcrProcessor
         $batch = $extension === 'pdf' ? max(1, min(3, $count ?? 1)) : 1;
         $id = bin2hex(random_bytes(16));
         $checksum = hash_file('sha256', $path);
-        fwrite(STDOUT, json_encode(['type' => 'ocr', 'id' => $id, 'path' => $path, 'checksum' => $checksum, 'bytes' => filesize($path), 'extension' => $extension, 'start' => $start, 'count' => $batch, 'max_pixels' => 8000000, 'profile' => 'deep'], JSON_THROW_ON_ERROR)."\n");
+        fwrite(STDOUT, json_encode(['type' => 'ocr', 'id' => $id, 'path' => $path, 'checksum' => $checksum, 'bytes' => filesize($path), 'extension' => $extension, 'start' => $start, 'count' => $batch, 'repair' => $this->repairing, 'max_pixels' => 8000000, 'profile' => 'deep'], JSON_THROW_ON_ERROR)."\n");
         fflush(STDOUT);
         stream_set_blocking(STDIN, false);
         $raw = '';

@@ -64,6 +64,25 @@ class ProcurementUnifiedSearchTest extends TestCase
         $this->search('0163')->assertJsonPath('total', 1)->assertJsonPath('rows.0.id', $first->id);
     }
 
+    public function test_just_written_file_is_searchable_without_moving_the_retry_watermark(): void
+    {
+        config(['procurement_search.enabled' => true, 'procurement_search.archive_root' => base_path()]);
+        $writer = app(ProcurementSearchWriter::class);
+        $id = $writer->source('archive_attachment', '17', 'Scan', 'PR-0163', '', '', [], hash('sha256', 'revision'), true);
+        $writer->passages($id, [['page' => 15, 'text' => 'pompa sentrifugal']]);
+        DB::table('procurement_search_sources')->where('id', $id)->update([
+            'state' => 'partial', 'pages' => 30, 'checksum' => hash('sha256', 'file'), 'updated_at' => now(),
+        ]);
+        $bridge = $this->mock(ProcurementArchiveBridge::class);
+        $bridge->shouldReceive('call')->once()->withArgs(fn ($packet) => $packet['action'] === 'index_pages'
+            && $packet['rows'][0]['key'] === '17' && $packet['rows'][0]['pages'][15] === 'pompa sentrifugal'
+            && $packet['rows'][0]['review'] && $packet['rows'][0]['total'] === 30)
+            ->andReturn(['saved' => 1]);
+        Cache::forever('procurement-search:archive-pages-since', '2026-10-01 10:00:00');
+        $this->artisan('procurement:sync-archive-pages', ['--source' => $id])->assertSuccessful();
+        $this->assertSame('2026-10-01 10:00:00', Cache::get('procurement-search:archive-pages-since'));
+    }
+
     public function test_archive_sync_sends_late_pages_and_flags_partial_scans(): void
     {
         config(['procurement_search.enabled' => true, 'procurement_search.archive_root' => base_path()]);

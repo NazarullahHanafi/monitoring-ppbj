@@ -141,7 +141,7 @@ class ProcurementSearchWriter
             $confidence = $confidence === null ? $row->reading_confidence : ($row->reading_confidence === null ? $confidence : min($row->reading_confidence, $confidence));
             $unreadable = $unreadable || ($confidence !== null && $confidence < 55);
             $engine = $result['engine'] ?? $row->reading_engine;
-            if (! in_array($engine, ['tesseract-7-ind-eng', 'pdfjs-6-text', 'pdfjs-6-tesseract-7', 'office-text'], true)) {
+            if (! in_array($engine, ['tesseract-7-ind-eng', 'pdfjs-6-text', 'pdfjs-6-tesseract-7', 'office-text', 'glm-ocr-local'], true)) {
                 $engine = $row->reading_engine;
             }
             if ($row->reading_engine === 'pdfjs-6-tesseract-7') {

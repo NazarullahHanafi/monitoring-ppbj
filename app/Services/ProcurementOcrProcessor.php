@@ -18,8 +18,30 @@ class ProcurementOcrProcessor
 
     public function __construct(private ProcurementArchiveBridge $archive, private ProcurementSearchWriter $writer) {}
 
+    private ?int $changedArchive = null;
+
+    protected bool $repairing = false;
+
+    // The scheduled sweep still sees the commit if the immediate private sync fails.
+    public function publishArchive(): bool
+    {
+        if (! $this->changedArchive || ! config('procurement_search.enabled') || ! config('procurement_search.archive_root')) {
+            return false;
+        }
+
+        try {
+            return \Illuminate\Support\Facades\Artisan::call('procurement:sync-archive-pages', [
+                '--source' => $this->changedArchive,
+            ]) === 0;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     public function next(?int $sourceId = null): bool
     {
+        $this->changedArchive = null;
+        $this->repairing = false;
         $source = app(ProcurementOcrQueue::class)->next($sourceId);
         if (! $source) {
             return false;
@@ -71,6 +93,9 @@ class ProcurementOcrProcessor
                 ->where(fn ($query) => $query->whereNull('reading_engine')->orWhere('reading_engine', '!=', 'office-text')->orWhere('reader_revision', '>=', 4))
                 ->first(['id', 'content', 'pages', 'reading_engine', 'reading_confidence', 'reader_revision']) : null;
             if ($duplicate && $this->writer->copy($source, $duplicate)) {
+                if (in_array($source->kind, ['archive_document', 'archive_attachment'], true)) {
+                    $this->changedArchive = (int) $source->id;
+                }
                 @unlink($path);
 
                 return true;
@@ -81,9 +106,12 @@ class ProcurementOcrProcessor
             $coverage = app(ProcurementReadingCoverage::class);
             $legacyOffice = $source->reading_engine === 'office-text' && $source->reader_revision < 4;
             $stored = $source->passages_version && ! $legacyOffice ? $coverage->pages($source->id) : collect();
+            // Give unread pages a first pass before spending more turns on
+            // already searchable scans. Coverage audit returns to them at EOF.
+            $fillGaps = $source->pages !== null && $stored->count() < (int) $source->pages;
             $cursor = $legacyOffice ? 0 : (int) $source->page;
             foreach ($stored->where('page', '>', $cursor) as $page) {
-                if ((int) $page->page !== $cursor + 1 || $coverage->repairable($page, $this->deepReader())) {
+                if ((int) $page->page !== $cursor + 1 || (! $fillGaps && $coverage->repairable($page, $this->deepReader()))) {
                     break;
                 }
                 $cursor++;
@@ -110,8 +138,12 @@ class ProcurementOcrProcessor
             }
             if (in_array($extension, ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'], true)) {
                 // Difficult files retry one page at a time and reduce raster memory progressively.
+                $this->repairing = (bool) $repair || $source->attempts > 0;
                 $count = $source->state === 'failed' || $source->attempts > 0 ? 1 : (int) config('procurement_search.pages_per_pass');
-                $nextStored = $stored->first(fn ($page) => $page->page > $cursor + 1 && ! $coverage->repairable($page, $this->deepReader()));
+                if ($this->deepReader() && $extension === 'pdf' && ! $this->repairing) {
+                    $count = 3;
+                }
+                $nextStored = $stored->first(fn ($page) => $page->page > $cursor + 1 && ($fillGaps || ! $coverage->repairable($page, $this->deepReader())));
                 if ($repair) {
                     $count = 1;
                 }
@@ -141,7 +173,13 @@ class ProcurementOcrProcessor
 
                 return true;
             }
-            if ($repair && $this->deepReader() && (int) $repair->bytes > 0 && $repair->confidence !== null && isset($result['confidence']) && $result['confidence'] <= $repair->confidence) {
+            if ($repair && $this->deepReader() && (int) $repair->bytes > 0 && ($result['passages'][0]['engine'] ?? null) === 'glm-ocr-local') {
+                // Preserve the prior evidence and its numbers when supplementing a weak page.
+                $previous = DB::table('procurement_search_passages')->where('source_id', $source->id)->where('page', $repair->page)->value('content');
+                $text = implode("\n", array_unique(explode("\n", trim($previous."\n".$result['passages'][0]['text']))));
+                $result['passages'][0]['text'] = $text;
+                $result['text'] = '[Halaman '.$repair->page."]\n".$text;
+            } elseif ($repair && $this->deepReader() && (int) $repair->bytes > 0 && $repair->confidence !== null && isset($result['confidence']) && $result['confidence'] <= $repair->confidence) {
                 $coverage->audit($source->id);
 
                 return true;
@@ -153,7 +191,11 @@ class ProcurementOcrProcessor
                 throw new \RuntimeException('legacy_empty_reread');
             }
             $this->writer->append($source, $result);
-            if (! isset($result['confidence']) || $result['confidence'] >= 55) {
+            if (in_array($source->kind, ['archive_document', 'archive_attachment'], true)) {
+                $this->changedArchive = (int) $source->id;
+            }
+            $hasVision = collect($result['passages'] ?? [])->contains('engine', 'glm-ocr-local');
+            if (! $hasVision && (! isset($result['confidence']) || $result['confidence'] >= 55)) {
                 $this->linkReferences($source, $result['text']);
             }
             if ($result['done'] ?? true) {
@@ -294,7 +336,7 @@ class ProcurementOcrProcessor
             if (($passage['page'] ?? null) !== $start + $index || ! is_string($passage['text'] ?? null)
                 || mb_strlen($passage['text']) > (int) config('procurement_search.max_page_text')
                 || (isset($passage['confidence']) && (! is_numeric($passage['confidence']) || $passage['confidence'] < 0 || $passage['confidence'] > 100))
-                || (isset($passage['engine']) && ! in_array($passage['engine'], ['pdfjs-6-text', 'pdfjs-6-tesseract-7', 'tesseract-7-ind-eng'], true))
+                || (isset($passage['engine']) && ! in_array($passage['engine'], ['pdfjs-6-text', 'pdfjs-6-tesseract-7', 'tesseract-7-ind-eng', 'glm-ocr-local'], true))
                 || (isset($passage['error']) && ! in_array($passage['error'], ['page_unreadable', 'page_text_limit'], true))) {
                 throw new \RuntimeException('invalid_ocr_passage');
             }

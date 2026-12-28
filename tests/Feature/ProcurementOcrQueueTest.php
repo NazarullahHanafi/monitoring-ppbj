@@ -34,6 +34,16 @@ class ProcurementOcrQueueTest extends TestCase
         return app(ProcurementSearchWriter::class)->source('archive_attachment', $key, 'Scan', 'REF-'.$key, 'sensor', '', [$this->pr->id], hash('sha256', $key), true);
     }
 
+    public function test_new_pages_advance_while_old_scans_still_receive_repair_turns(): void
+    {
+        $repair = $this->source('repair');
+        $fresh = $this->source('unread');
+        DB::table('procurement_search_sources')->where('id', $repair)->update(['priority_until' => null, 'pages' => 8, 'indexed_pages' => 8, 'updated_at' => now()->subDay()]);
+        DB::table('procurement_search_sources')->where('id', $fresh)->update(['priority_until' => null, 'pages' => 27, 'indexed_pages' => 7]);
+        $queue = app(ProcurementOcrQueue::class);
+        $this->assertSame([$fresh, $fresh, $repair], [$queue->next()->id, $queue->next()->id, $queue->next()->id]);
+    }
+
     public function test_fair_queue_prioritizes_first_pages_but_reserves_every_third_turn_for_old_work(): void
     {
         $old = [$this->source('old-a'), $this->source('old-b')];

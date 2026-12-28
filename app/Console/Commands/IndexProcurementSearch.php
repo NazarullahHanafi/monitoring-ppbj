@@ -61,6 +61,7 @@ class IndexProcurementSearch extends Command
             if (! $this->option('sync-only')) {
                 while (microtime(true) - $started < $budget && $ocr->next()) {
                     $pages++;
+                    $ocr->publishArchive();
                 }
             }
             $progress = $sync->progress();

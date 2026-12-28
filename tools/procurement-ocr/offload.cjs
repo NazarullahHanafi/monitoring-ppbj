@@ -32,7 +32,8 @@ async function pass(config, root) {
     const ssh = config.ssh || 'ssh', scp = config.scp || 'scp';
     const args = ['-i', config.key, '-p', String(config.port), '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=15', `${config.user}@${config.host}`, `cd ${config.remote} && pwd -P && php artisan procurement:search-offload --no-ansi`];
     return new Promise((resolve, reject) => {
-        const child = spawn(ssh, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });let processing = Promise.resolve(), done, remoteRoot, failed = false;
+        const child = spawn(ssh, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+        let processing = Promise.resolve(), done, remoteRoot, failed = false, metrics;
         child.stdin.on('error', () => { failed = true; });
         const timer = setTimeout(() => child.kill(), 250000);
         child.stderr.on('data', () => {});child.on('error', () => { clearTimeout(timer); reject(Error('ssh_worker')); });
@@ -58,8 +59,9 @@ async function pass(config, root) {
                     if (fs.statSync(local).size !== job.bytes || crypto.createHash('sha256').update(fs.readFileSync(local)).digest('hex') !== job.checksum) throw Error('checksum');
                     const output = await capture(process.execPath, ['--max-old-space-size=640', path.join(__dirname, 'read.cjs')], { timeout: 140000,
                         env: { ...process.env, OMP_THREAD_LIMIT: '1', RAYON_NUM_THREADS: '1' },
-                        input: JSON.stringify({ file: local, root, extension: job.extension, start: job.start, count: job.count, max_pixels: 8000000, profile: 'deep', languages: config.languages }) });
+                        input: JSON.stringify({ file: local, root, extension: job.extension, start: job.start, count: job.count, max_pixels: job.repair === true ? 8000000 : 3600000, profile: 'deep', localVision: true, repair: job.repair === true, languages: config.languages }) });
                     const result = JSON.parse(output);
+                    metrics = { pages_read: result.passages.length, vision_pages: result.passages.filter(p => p.engine === 'glm-ocr-local').length, read_ms: result.metrics.duration_ms };
                     child.stdin.write(JSON.stringify({ id: job.id, checksum: job.checksum, result }) + '\n');
                 } catch (_) { child.stdin.write(JSON.stringify({ id: job.id, checksum: job.checksum, error: 'local_read_failed' }) + '\n'); }
                 // Keep at most 90 MiB of private cache, known checksum filenames only.
@@ -67,7 +69,7 @@ async function pass(config, root) {
                 let bytes = 0; for (const item of files) { bytes += item.stat.size; if (bytes > 90 * 1024 * 1024) fs.unlinkSync(path.join(root, item.file)); }
             }).catch(() => { failed = true; child.kill(); });
         });
-        child.on('close', async code => { clearTimeout(timer); await processing; code === 0 && !failed && done ? resolve(done) : reject(Error('offload_pass')); });
+        child.on('close', async code => { clearTimeout(timer); await processing; code === 0 && !failed && done ? resolve({ ...done, ...metrics }) : reject(Error('offload_pass')); });
     });
 }
 async function main() {

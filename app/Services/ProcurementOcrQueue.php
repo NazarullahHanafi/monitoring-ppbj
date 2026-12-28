@@ -34,6 +34,14 @@ class ProcurementOcrQueue
         // Called under procurement-search:worker; the turn survives CLI restarts.
         $turn = (int) Cache::get('procurement-search:queue-turn', 0);
         $source = $turn % 3 !== 2 ? $this->priority($this->eligible())->orderBy('page')->orderBy('queued_at')->orderBy('id')->first() : null;
+        // Prefer unread pages over repeated enhancement, without starving
+        // explicit PR requests or the oldest retries on every third turn.
+        if (! $source && $turn % 3 !== 2) {
+            $source = $this->eligible()
+                ->where(fn ($q) => $q->whereNull('pages')->orWhereNull('indexed_pages')
+                    ->orWhereColumn('indexed_pages', '<', 'pages'))
+                ->orderBy('updated_at')->orderBy('id')->first();
+        }
         $source ??= $this->eligible()->orderBy('updated_at')->orderBy('id')->first();
         if ($source) {
             Cache::put('procurement-search:queue-turn', ($turn + 1) % 3, now()->addDay());

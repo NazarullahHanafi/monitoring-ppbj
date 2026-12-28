@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 
 class SyncArchivePages extends Command
 {
-    protected $signature = 'procurement:sync-archive-pages {--all}';
+    protected $signature = 'procurement:sync-archive-pages {--all} {--source=}';
 
     protected $description = 'Kirim hasil pembacaan halaman ke indeks privat Arsip Surat';
 
@@ -21,18 +21,19 @@ class SyncArchivePages extends Command
 
         $lock = Cache::lock('procurement-search:sync-archive-pages', 900);
         if (! $lock->get()) {
-            return self::SUCCESS;
+            return $this->option('source') === null ? self::SUCCESS : self::FAILURE;
         }
 
         try {
             $key = 'procurement-search:archive-pages-since';
+            $id = $this->option('source');
             $until = now()->subSeconds(10);
             $sources = DB::table('procurement_search_sources')
                 ->whereIn('kind', ['archive_document', 'archive_attachment'])
                 ->where('active', true)->whereNotNull('checksum')
-                ->where('updated_at', '<=', $until)
+                ->when($id !== null, fn ($q) => $q->where('id', (int) $id), fn ($q) => $q->where('updated_at', '<=', $until))
                 ->select('id', 'kind', 'source_key', 'checksum', 'pages', 'state', 'coverage_state', 'updated_at');
-            if (! $this->option('all') && ($since = Cache::get($key))) {
+            if ($id === null && ! $this->option('all') && ($since = Cache::get($key))) {
                 $sources->where('updated_at', '>=', $since);
             }
 
@@ -68,10 +69,13 @@ class SyncArchivePages extends Command
                     $saved += $result['saved'];
                 }
             });
-            Cache::forever($key, $until->copy()->subMinute()->toDateTimeString());
+            // Only scheduled sweeps may advance the shared retry watermark.
+            if ($id === null) {
+                Cache::forever($key, $until->copy()->subMinute()->toDateTimeString());
+            }
             $this->info("Indeks arsip diperbarui untuk {$saved} berkas.");
 
-            return self::SUCCESS;
+            return $id !== null && $saved === 0 ? self::FAILURE : self::SUCCESS;
         } finally {
             $lock->release();
         }
