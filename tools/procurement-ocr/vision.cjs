@@ -22,21 +22,22 @@ function transcribe(files, image, timeout) {
     return new Promise((resolve, reject) => {
         const args = ['-m', files.model, '--mmproj', files.projector, '--image', image,
             '-p', 'Text Recognition:', '--offline', '--no-warmup', '--temp', '0',
-            '-t', '4', '-c', '3072', '-n', '360'];
+            '-t', '4', '-c', '3072', '-n', '256'];
         const child = spawn(files.cli, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
-        let output = '', stopped = false;
-        const stop = () => { stopped = true; child.kill(); };
-        const timer = setTimeout(stop, timeout);
+        let output = '', expired = false, overflow = false;
+        const timer = setTimeout(() => { expired = true; child.kill(); }, timeout);
         child.stdout.setEncoding('utf8');
         child.stdout.on('data', chunk => {
             output += chunk;
-            if (output.length > 65536) stop();
+            if (output.length > 65536) { overflow = true; child.kill(); }
         });
         child.once('error', () => { clearTimeout(timer); reject(Error('vision_start')); });
         child.once('close', code => {
             clearTimeout(timer);
-            if (code !== 0 || stopped) reject(Error('vision_incomplete'));
-            else resolve(output);
+            // A slow page may still yield complete lines before the deadline.
+            // Discard the unfinished line and pass the rest through OCR checks.
+            if (overflow || (!expired && code !== 0)) return reject(Error('vision_incomplete'));
+            resolve(expired ? output.slice(0, Math.max(0, output.lastIndexOf('\n'))) : output);
         });
     });
 }

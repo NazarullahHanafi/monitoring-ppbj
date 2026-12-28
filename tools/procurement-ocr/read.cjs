@@ -45,7 +45,7 @@ async function read(input) {
             visionUsed = true;
             try {
                 const extra = await vision.recover(canvas, canvasLib, root, result.text, evidence.join('\n'),
-                    Math.min(80000, Math.round(119000 - (performance.now() - started))));
+                    Math.min(70000, Math.round(112000 - (performance.now() - started))));
                 if (extra) {
                     return { text: mergeText(result.text, extra), confidence: Math.min(54, result.confidence), engine: 'glm-ocr-local' };
                 }
