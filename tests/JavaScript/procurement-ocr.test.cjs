@@ -67,6 +67,14 @@ test('private OCR recognizes a photo and resumes every page of a real scanned PD
             assert.match(result.passages[0].text, /KURSI/i);
             if (extension === 'pdf') { assert.equal(result.pages, 3); assert.equal(result.done, start === 3); }
         }
+        const batch = JSON.parse(cp.execFileSync(process.execPath, [path.join(runtime, 'read.cjs')], {
+            input: JSON.stringify({ file: path.join(root, 'scan.pdf'), root, extension: 'pdf', start: 2, count: 2, languages, profile: 'deep' }),
+            encoding: 'utf8', timeout: 140000, stdio: ['pipe', 'pipe', 'pipe'],
+        }));
+        assert.deepEqual(batch.passages.map(page => page.page), batch.done ? [2, 3] : [2]);
+        assert.equal(batch.page, batch.passages.at(-1).page);
+        assert.equal(batch.done, batch.page === 3);
+        for (const page of batch.passages) assert.match(page.text, /PRINTER/i);
         fs.writeFileSync(path.join(root, 'damaged.pdf'), scanPdf(canvas.toBuffer('image/jpeg'), canvas.width, canvas.height, false, true));
         const damaged = cp.spawnSync(process.execPath, [path.join(runtime, 'read.cjs')], { input: JSON.stringify({ file: path.join(root, 'damaged.pdf'), root, extension: 'pdf', start: 1, count: 3, languages, progress: true }), encoding: 'utf8', timeout: 30000 });
         assert.equal(damaged.status, 0, damaged.stderr);

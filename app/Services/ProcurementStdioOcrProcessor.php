@@ -20,9 +20,11 @@ class ProcurementStdioOcrProcessor extends ProcurementOcrProcessor
         if (! $allowed || ! $path || dirname($path) !== $allowed || filesize($path) > 30 * 1024 * 1024) {
             throw new \RuntimeException('offload_path');
         }
+        // The caller already limits retries, repairs and gaps to a safe range.
+        $batch = $extension === 'pdf' ? max(1, min(3, $count ?? 1)) : 1;
         $id = bin2hex(random_bytes(16));
         $checksum = hash_file('sha256', $path);
-        fwrite(STDOUT, json_encode(['type' => 'ocr', 'id' => $id, 'path' => $path, 'checksum' => $checksum, 'bytes' => filesize($path), 'extension' => $extension, 'start' => $start, 'count' => 1, 'max_pixels' => 8000000, 'profile' => 'deep'], JSON_THROW_ON_ERROR)."\n");
+        fwrite(STDOUT, json_encode(['type' => 'ocr', 'id' => $id, 'path' => $path, 'checksum' => $checksum, 'bytes' => filesize($path), 'extension' => $extension, 'start' => $start, 'count' => $batch, 'max_pixels' => 8000000, 'profile' => 'deep'], JSON_THROW_ON_ERROR)."\n");
         fflush(STDOUT);
         stream_set_blocking(STDIN, false);
         $raw = '';
@@ -56,6 +58,6 @@ class ProcurementStdioOcrProcessor extends ProcurementOcrProcessor
             throw new \RuntimeException('offload_failed');
         }
 
-        return $this->validateReadResult($packet['result'] ?? null, $start, 1);
+        return $this->validateReadResult($packet['result'] ?? null, $start, $batch);
     }
 }

@@ -48,7 +48,8 @@ async function pass(config, root) {
                 if (job.type !== 'ocr') { done = job; return; }
                 if (!/^[a-f0-9]{32}$/.test(job.id) || !/^[a-f0-9]{64}$/.test(job.checksum) || job.bytes > 30 * 1024 * 1024 || job.bytes <= 0
                     || path.posix.dirname(job.path) !== remoteRoot + '/storage/app/private/procurement-search/work' || !/\/(?:[a-f0-9]{32}\.bin|asset-[a-f0-9]{32}\.image)$/.test(job.path)
-                    || !['pdf', 'jpg', 'jpeg', 'png', 'bmp', 'webp', 'gif'].includes(job.extension) || !Number.isSafeInteger(job.start) || job.start < 1 || job.start > 2000) throw Error('invalid_worker_job');
+                    || !['pdf', 'jpg', 'jpeg', 'png', 'bmp', 'webp', 'gif'].includes(job.extension) || !Number.isSafeInteger(job.start) || job.start < 1 || job.start > 2000
+                    || !Number.isSafeInteger(job.count) || job.count < 1 || job.count > 3) throw Error('invalid_worker_job');
                 const local = path.join(root, job.checksum + '.bin');
                 try {
                     if (!fs.existsSync(local) || crypto.createHash('sha256').update(fs.readFileSync(local)).digest('hex') !== job.checksum) {
@@ -57,7 +58,7 @@ async function pass(config, root) {
                     if (fs.statSync(local).size !== job.bytes || crypto.createHash('sha256').update(fs.readFileSync(local)).digest('hex') !== job.checksum) throw Error('checksum');
                     const output = await capture(process.execPath, ['--max-old-space-size=640', path.join(__dirname, 'read.cjs')], { timeout: 140000,
                         env: { ...process.env, OMP_THREAD_LIMIT: '1', RAYON_NUM_THREADS: '1' },
-                        input: JSON.stringify({ file: local, root, extension: job.extension, start: job.start, count: 1, max_pixels: 8000000, profile: 'deep', languages: config.languages }) });
+                        input: JSON.stringify({ file: local, root, extension: job.extension, start: job.start, count: job.count, max_pixels: 8000000, profile: 'deep', languages: config.languages }) });
                     const result = JSON.parse(output);
                     child.stdin.write(JSON.stringify({ id: job.id, checksum: job.checksum, result }) + '\n');
                 } catch (_) { child.stdin.write(JSON.stringify({ id: job.id, checksum: job.checksum, error: 'local_read_failed' }) + '\n'); }

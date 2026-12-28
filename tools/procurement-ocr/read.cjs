@@ -93,11 +93,17 @@ async function read(input) {
         if (pdf.numPages > 2000) throw Error('page_limit');
         if (input.progress === true && require.main === module) process.stderr.write(`OCR_PAGES=${pdf.numPages}\n`);
         const start = Math.max(1, Number(input.start) || 1);
-        const end = Math.min(pdf.numPages, start + Math.min(3, Math.max(1, Number(input.count) || 2)) - 1);
+        let end = Math.min(pdf.numPages, start + Math.min(3, Math.max(1, Number(input.count) || 2)) - 1);
         if (start > pdf.numPages) return { text: '', page: pdf.numPages, pages: pdf.numPages, done: true };
         const parts = [], passages = [];
         let ocr = false, unreadable = 0, confidence = null;
         for (let pageNumber = start; pageNumber <= end; pageNumber++) {
+            // Return a contiguous prefix to the host rather than losing a slow
+            // batch to the SSH timeout. The next pass resumes at this exact page.
+            if (deep && pageNumber > start && (performance.now() - started >= 35000 || process.memoryUsage().rss >= 520 * 1024 * 1024)) {
+                end = pageNumber - 1;
+                break;
+            }
             let pageConfidence = null, pageOcr = false;
             let page, text = '';
             try {
