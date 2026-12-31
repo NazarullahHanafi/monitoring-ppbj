@@ -673,23 +673,7 @@ class PrReceiptApprovalController extends Controller
 
     private function nextGeneralRegistrationNumber(int $year): string
     {
-        $prefix = 'REG-UMUM/'.$year.'/';
-
-        $lastNumber = DB::table('ppbj')
-            ->where('general_registration_number', 'like', $prefix.'%')
-            ->lockForUpdate()
-            // Nomor selalu zero-padded, sehingga urutan string sama dengan urutan angka.
-            // Cara ini portable untuk MySQL/SQLite dan dapat memakai unique index yang ada.
-            ->orderByDesc('general_registration_number')
-            ->value('general_registration_number');
-
-        $next = 1;
-
-        if ($lastNumber && preg_match('/(\d+)$/', (string) $lastNumber, $matches)) {
-            $next = ((int) $matches[1]) + 1;
-        }
-
-        return $prefix.str_pad((string) $next, 3, '0', STR_PAD_LEFT);
+        return \App\Support\GeneralRegistrationNumber::next($year);
     }
 
     private function tanggalPpbjFromTorpr($torpr): ?string

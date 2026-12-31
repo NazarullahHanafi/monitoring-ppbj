@@ -83,6 +83,7 @@ class SpphController extends Controller
     // =========================================================
     public function index(Request $request)
     {
+        $procurementYear = $this->listYear($request);
         $filters = ProcurementDocumentFilters::read($request, true);
         $search = ProcurementDocumentSearch::term($request);
         $pic = $filters['pic'];
@@ -102,19 +103,22 @@ class SpphController extends Controller
             'satuans:all' => fn () => \App\Models\Satuan::orderBy('nama_satuan')
                 ->pluck('nama_satuan')
                 ->toArray(),
-            'spph:last_nomor' => fn () => Spph::withTrashed()
-                ->select('nomor_spph', 'sequence_number')
-                ->orderBy('sequence_number', 'desc')
-                ->first(),
         ], 3600);
 
         $vendors = $referenceData['vendors:active'];
         $pics = $referenceData['pics:umum'];
         $satuans = $referenceData['satuans:all'];
-        $lastSpph = $referenceData['spph:last_nomor'];
+        $yearQuery = Spph::query();
+        \App\Support\ProcurementYear::apply($yearQuery, $procurementYear, 'spphs.tanggal', 'spphs.created_at');
+        $numberKey = 'spph:last_nomor';
+        if ($procurementYear !== 'all') {
+            $numberKey .= ':'.$procurementYear.':'.Cache::get('spph:last_nomor:version', '1');
+        }
+        $lastSpph = Cache::remember($numberKey, 3600, fn () => (clone $yearQuery)->withTrashed()
+            ->orderByDesc('sequence_number')->first(['nomor_spph']));
         $lastNomor = $lastSpph?->nomor_spph;
 
-        $spphs = ProcurementDocumentSearch::apply(Spph::query(), $search)->select([
+        $spphs = ProcurementDocumentSearch::apply($yearQuery, $search)->select([
             'id',
             'nomor_spph',
             'tanggal',
@@ -152,8 +156,14 @@ class SpphController extends Controller
             'onboardingSeen',
             'itemSearchHints',
             'detailSummaries',
-            'attachmentSearchHints'
+            'attachmentSearchHints',
+            'procurementYear'
         ));
+    }
+
+    private function listYear(Request $request): int|string
+    {
+        return \App\Support\ProcurementYear::selected($request, ['search', 'dari', 'sampai']);
     }
 
     /**
@@ -288,7 +298,9 @@ class SpphController extends Controller
         $dari = $filters['dari'];
         $sampai = $filters['sampai'];
 
-        $query = ProcurementDocumentSearch::apply(Spph::query(), $search)
+        $query = Spph::query();
+        \App\Support\ProcurementYear::apply($query, $this->listYear($request), 'spphs.tanggal', 'spphs.created_at');
+        $query = ProcurementDocumentSearch::apply($query, $search)
             ->when($pic !== '', fn ($q) => $q->where('pic', $pic))
             ->when($vendorFilter !== '', fn ($q) => $this->applyVendorFilter($q, $vendorFilter))
             ->when($dari, fn ($q) => $q->where('tanggal', '>=', $dari))
@@ -433,7 +445,9 @@ class SpphController extends Controller
         ]);
         $summary = $request->boolean('summary');
 
-        $rows = Spph::select($summary ? ['id'] : ['id', 'nomor_spph', 'tanggal', 'nomor_pr', 'nama_vendor', 'vendor_names', 'deskripsi_pengadaan', 'pic'])
+        $query = Spph::query();
+        \App\Support\ProcurementYear::apply($query, $this->listYear($request), 'spphs.tanggal', 'spphs.created_at');
+        $rows = $query->select($summary ? ['id'] : ['id', 'nomor_spph', 'tanggal', 'nomor_pr', 'nama_vendor', 'vendor_names', 'deskripsi_pengadaan', 'pic'])
             ->where('id', '>', (int) $request->input('last_id', 0))
             ->orderBy('id')
             ->limit(50)
@@ -914,6 +928,7 @@ class SpphController extends Controller
         // Rotate hints after commit so another request cannot cache uncommitted state.
         DB::afterCommit(static function (): void {
             Cache::forget('spph:last_nomor');
+            Cache::forever('spph:last_nomor:version', (string) Str::uuid());
             Cache::forget('spph:suggest');
             Cache::forget('vendor:usage-stats:spph-sp:v2');
             Cache::forever('spph:number-check:version', (string) Str::uuid());

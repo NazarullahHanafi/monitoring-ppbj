@@ -15,6 +15,10 @@
 @endpush
 
 @section('content')
+    @include('components.procurement-year', [
+        'yearUrl' => request()->url(),
+        'yearParams' => request()->only('office_frame') + ($oracleMode ? ['mode' => 'oracle'] : []),
+    ])
     <div class="space-y-6">
 
         {{-- HEADER --}}
@@ -501,8 +505,8 @@
                             <tr id="emptyRow">
                                 <td colspan="10" class="px-4 py-16 text-center text-gray-400 dark:text-gray-500">
                                     <div class="flex flex-col items-center gap-3"><span class="text-5xl">📝</span>
-                                        <p class="font-medium">Belum ada data SP</p>
-                                        <p class="text-sm">Klik <strong>Tambah SP</strong> untuk memulai</p>
+                                        <p class="font-medium">{{ $procurementYear === 'all' ? 'Belum ada SP yang cocok' : 'Belum ada SP yang cocok untuk '.$procurementYear }}</p>
+                                        <p class="text-sm">Periksa filter atau pilih tahun lain untuk melihat dokumen sebelumnya.</p>
                                     </div>
                                 </td>
                             </tr>
@@ -1470,7 +1474,7 @@
             'satuanStoreUrl' => route('satuan.store'),
             'checkUrl' => route('sp.check-nomor'),
             'suggestUrl' => route('sp.suggest-nomor'),
-            'pollUrl' => route('sp.poll'),
+            'pollUrl' => route('sp.poll', ['tahun' => $procurementYear]),
             'presenceUrl' => route('sp.presence'),
             'presenceStartUrl' => route('sp.presence.start'),
             'presenceStopUrl' => route('sp.presence.stop'),

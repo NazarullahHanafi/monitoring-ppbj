@@ -25,9 +25,12 @@ class ApprovalPrFilters
             'nilai_min' => 'nilai PR minimum',
             'nilai_max' => 'nilai PR maksimum',
         ]);
-        $status = strtoupper(trim($values['status'] ?? 'PENDING'));
+        $year = ProcurementYear::selected($request, ['q', 'dari', 'sampai']);
+        $archive = $request->filled('tahun') && $year !== ProcurementYear::current();
+        $status = strtoupper(trim($values['status'] ?? ($archive ? 'ALL' : 'PENDING')));
 
         return [
+            'tahun' => $year,
             'q' => preg_replace('/\s+/u', ' ', trim($values['q'] ?? '')) ?? '',
             'status' => in_array($status, ['PENDING', 'APPROVED', 'REJECTED', 'ALL'], true) ? $status : 'PENDING',
             'portofolio' => trim($values['portofolio'] ?? ''),
@@ -42,6 +45,7 @@ class ApprovalPrFilters
     public static function apply(Builder $query, array $filters): Builder
     {
         $table = $query->getModel()->getTable();
+        ProcurementYear::apply($query, $filters['tahun'], $table.'.requested_at', $table.'.created_at');
         if ($filters['status'] !== 'ALL') {
             $query->where($table.'.status', $filters['status']);
         }
@@ -116,6 +120,7 @@ class ApprovalPrFilters
     public static function summary(array $filters): string
     {
         $parts = ['Status: '.self::statusLabel($filters['status']), 'Pencarian: '.($filters['q'] !== '' ? $filters['q'] : 'Semua')];
+        $parts[] = 'Tahun: '.($filters['tahun'] === ProcurementYear::ALL ? 'Semua' : $filters['tahun']);
         if ($filters['portofolio'] !== '') {
             $parts[] = 'Portofolio: '.$filters['portofolio'];
         }

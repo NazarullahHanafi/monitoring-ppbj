@@ -155,6 +155,7 @@ class SpController extends Controller
     // =========================================================
     public function index(Request $request)
     {
+        $procurementYear = $this->listYear($request);
         $filters = ProcurementDocumentFilters::read($request);
         $search = ProcurementDocumentSearch::term($request);
         $pic = $filters['pic'];
@@ -162,14 +163,9 @@ class SpController extends Controller
         $sampai = $filters['sampai'];
         $oracleMode = $this->isOracleMode($request);
 
-        $lastNumberCacheKey = 'sp:last_nomor:'.($oracleMode ? 'oracle' : 'auto');
         $referenceData = CacheBatch::remember([
             'pics:umum' => fn () => User::where('department', 'umum')->orderBy('name')->pluck('name'),
             'satuans:all' => fn () => Satuan::orderBy('nama_satuan')->pluck('nama_satuan')->toArray(),
-            $lastNumberCacheKey => fn () => $this->spModeQuery($oracleMode)
-                ->withTrashed()
-                ->orderBy('sequence_number', 'desc')
-                ->value('nomor_sp'),
             'sp_master_options:bidang_ip_itu:active_names' => fn () => $this->queryActiveSpMasterOptionNames('bidang_ip_itu'),
             'sp_master_options:bidang_pr:active_names' => fn () => $this->queryActiveSpMasterOptionNames('bidang_pr'),
             'sp_master_options:penandatangan_sci:active_names' => fn () => $this->queryActiveSpMasterOptionNames('penandatangan_sci'),
@@ -178,24 +174,32 @@ class SpController extends Controller
 
         $pics = $referenceData['pics:umum'];
         $satuans = $referenceData['satuans:all'];
-        $lastNomor = $referenceData[$lastNumberCacheKey];
+        $yearQuery = $this->spModeQuery($oracleMode);
+        \App\Support\ProcurementYear::apply($yearQuery, $procurementYear, 'sps.tanggal_sp', 'sps.created_at');
+        $statsVersion = Cache::get('sp:index-stats:version', '1');
+        $numberKey = 'sp:last_nomor:'.($oracleMode ? 'oracle' : 'auto');
+        if ($procurementYear !== 'all') {
+            $numberKey .= ":{$procurementYear}:{$statsVersion}";
+        }
+        $lastNomor = Cache::remember($numberKey, 3600, fn () => (clone $yearQuery)->withTrashed()
+            ->orderByDesc('sequence_number')->value('nomor_sp'));
         $bidangIpItus = $referenceData['sp_master_options:bidang_ip_itu:active_names'];
         $bidangPrs = $referenceData['sp_master_options:bidang_pr:active_names'];
         $penandatanganScis = $referenceData['sp_master_options:penandatangan_sci:active_names'];
         $jabatanScis = $referenceData['sp_master_options:jabatan_sci:active_names'];
 
-        $baseQuery = ProcurementDocumentSearch::apply($this->spModeQuery($oracleMode), $search)
+        $baseQuery = ProcurementDocumentSearch::apply($yearQuery, $search)
             ->when($pic !== '', fn ($q) => $q->where('pic', $pic))
             ->when($dari, fn ($q) => $q->where('tanggal_sp', '>=', $dari))
             ->when($sampai, fn ($q) => $q->where('tanggal_sp', '<=', $sampai));
 
         // Nilai ringkasan tidak perlu dihitung ulang pada setiap refresh halaman.
         // Versi cache diputar sesudah create/update/delete sehingga angka tetap akurat.
-        $statsVersion = Cache::get('sp:index-stats:version', '1');
         // Do not reuse summaries cached before literal zero filters were applied.
         $statsCacheKey = 'sp:index-stats:goods-v3:'.sha1(json_encode([
             'version' => $statsVersion,
             'mode' => $oracleMode ? 'oracle' : 'auto',
+            'tahun' => $procurementYear,
             'search' => mb_strtolower(trim((string) $search)),
             'pic' => trim((string) $pic),
             'dari' => trim((string) $dari),
@@ -230,7 +234,12 @@ class SpController extends Controller
         $detailSummaries = app(\App\Services\ProcurementDetailService::class)->summaries($sps->getCollection(), 'sp');
         $attachmentSearchHints = ProcurementDocumentSearch::attachmentHints($sps->getCollection(), $search, true);
 
-        return view('sp.index', compact('pics', 'satuans', 'sps', 'lastNomor', 'search', 'pic', 'dari', 'sampai', 'stats', 'bidangIpItus', 'bidangPrs', 'penandatanganScis', 'jabatanScis', 'oracleMode', 'spVendorAuditMap', 'itemSearchHints', 'detailSummaries', 'attachmentSearchHints'));
+        return view('sp.index', compact('pics', 'satuans', 'sps', 'lastNomor', 'search', 'pic', 'dari', 'sampai', 'stats', 'bidangIpItus', 'bidangPrs', 'penandatanganScis', 'jabatanScis', 'oracleMode', 'spVendorAuditMap', 'itemSearchHints', 'detailSummaries', 'attachmentSearchHints', 'procurementYear'));
+    }
+
+    private function listYear(Request $request): int|string
+    {
+        return \App\Support\ProcurementYear::selected($request, ['search', 'dari', 'sampai']);
     }
 
     // =========================================================
@@ -774,7 +783,9 @@ class SpController extends Controller
         $sampai = $filters['sampai'];
         $oracleMode = $this->isOracleMode($request);
 
-        $query = ProcurementDocumentSearch::apply($this->spModeQuery($oracleMode), $search)
+        $query = $this->spModeQuery($oracleMode);
+        \App\Support\ProcurementYear::apply($query, $this->listYear($request), 'sps.tanggal_sp', 'sps.created_at');
+        $query = ProcurementDocumentSearch::apply($query, $search)
             ->when($pic !== '', fn ($q) => $q->where('pic', $pic))
             ->when($dari, fn ($q) => $q->where('tanggal_sp', '>=', $dari))
             ->when($sampai, fn ($q) => $q->where('tanggal_sp', '<=', $sampai))
@@ -1040,7 +1051,9 @@ class SpController extends Controller
             'mode' => ['bail', 'nullable', 'string', Rule::in(['auto', 'oracle'])],
         ]);
         $summary = $request->boolean('summary');
-        $rows = $this->spModeQuery($this->isOracleMode($request))->select($summary ? ['id'] : [
+        $query = $this->spModeQuery($this->isOracleMode($request));
+        \App\Support\ProcurementYear::apply($query, $this->listYear($request), 'sps.tanggal_sp', 'sps.created_at');
+        $rows = $query->select($summary ? ['id'] : [
             'id',
             'nomor_sp',
             'tanggal_sp',

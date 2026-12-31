@@ -7,6 +7,7 @@ use App\Models\Sp;
 use App\Models\Spph;
 use App\Models\SpValueApproval;
 use App\Services\SpValueApprovalService;
+use App\Support\ProcurementYear;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -150,10 +151,13 @@ class ProcurementReviewController extends Controller
         abort_unless($request->user()?->department === 'umum', 403);
         $validated = $request->validate(['status' => ['nullable', Rule::in(['pending', 'approved', 'rejected', 'consumed'])], 'page' => ['nullable', 'integer', 'min:1', 'max:1000000']]);
         $status = $validated['status'] ?? 'pending';
-        $approvals = SpValueApproval::query()->with(['requester:id,name', 'reviewer:id,name'])
+        $procurementYear = ProcurementYear::selected($request);
+        $query = SpValueApproval::query()->with(['requester:id,name', 'reviewer:id,name']);
+        ProcurementYear::apply($query, $procurementYear, 'created_at');
+        $approvals = $query
             ->where('status', $status)->orderByDesc('id')->paginate(15)->withQueryString();
 
-        return view('sp.value-approvals', compact('approvals', 'status'));
+        return view('sp.value-approvals', compact('approvals', 'status', 'procurementYear'));
     }
 
     public function requestApproval(Request $request, ?int $id = null)

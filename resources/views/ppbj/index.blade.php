@@ -38,6 +38,8 @@
         </div>
     </div>
 
+    @include('components.procurement-year', ['yearUrl' => request()->url(), 'yearParams' => request()->only('office_frame')])
+
     @php
         $filterGroups = [
             'portofolio' => ['Portofolio', $portofolios->mapWithKeys(fn ($name) => [$name => $name])->all()],
@@ -49,6 +51,7 @@
         ];
     @endphp
     <form method="GET" id="ulala" class="ppbj-smart-filters bg-white dark:bg-gray-800 p-4 sm:p-6 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 mb-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-4 items-start">
+        <input type="hidden" name="tahun" value="{{ $procurementYear }}">
         <div class="lg:col-span-2 sm:col-span-2 flex flex-col gap-1">
             <label for="ppbjSearch" class="ppbj-filter-label">Pencarian</label>
             <input id="ppbjSearch" name="search" value="{{ request('search') }}" maxlength="255" placeholder="Nama barang, PR, SP/SPPH, isi arsip, atau 8 juta..." class="ppbj-filter-input">
@@ -149,7 +152,7 @@
         <div class="lg:col-span-7 sm:col-span-2 ppbj-filter-footer">
             <small class="ppbj-filter-help">Bisa pilih banyak. Dalam satu dropdown: salah satu cocok. Antar-dropdown: semua filter harus cocok.</small>
             <div class="flex gap-2">
-                <a href="{{ route('ppbj.index') }}" class="ppbj-filter-reset">Reset</a>
+                <a href="{{ request()->url().'?'.http_build_query(request()->only('office_frame') + ['tahun' => $procurementYear]) }}" class="ppbj-filter-reset">Reset</a>
                 <button type="submit" class="ppbj-filter-submit">Terapkan Filter</button>
             </div>
         </div>
@@ -225,7 +228,7 @@
                 </span>
             @endforeach
 
-            <a href="{{ route('ppbj.index') }}"
+            <a href="{{ request()->url().'?'.http_build_query(request()->only('office_frame') + ['tahun' => $procurementYear]) }}"
                 class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold
                                                                                                                                                                   bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400
                                                                                                                                                                   border border-red-200 dark:border-red-800
@@ -540,7 +543,7 @@
                         <tr>
                             <td colspan="10"
                                 class="text-center py-10 text-gray-500 dark:text-gray-400 bg-white dark:bg-gray-800">
-                                Data tidak ditemukan
+                                {{ $procurementYear === 'all' ? 'Belum ada PPBJ yang cocok.' : 'Belum ada PPBJ yang cocok untuk '.$procurementYear.'.' }}
                             </td>
                         </tr>
                     @endforelse

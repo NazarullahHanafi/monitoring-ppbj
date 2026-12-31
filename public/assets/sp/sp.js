@@ -1003,6 +1003,7 @@ const SP_PAGE_CONFIG = window.SP_PAGE_CONFIG || {};
         window.openAddSpCreateModal = function () {
             if (spInlineVendorOperation) return;
             try {
+                document.getElementById('tanggalSpInput').value = window.ProcurementFilters.today();
                 document.getElementById('nomorSpInput').value = '';
                 document.getElementById('nilaiSpInput').value = '';
                 document.getElementById('nilaiPrInput').value = '';

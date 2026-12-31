@@ -48,3 +48,17 @@ for(const kind of ['sp','spph']){
 test('SP Oracle Reset, Apply and Export retain Oracle mode while dropping pagination and filters',()=>{
     const f=fixture('sp',{oracle:true});f.fill();f.context.window.ProcurementFilters.apply();assert.equal(f.query().get('mode'),'oracle');f.context.resetFilters();assert.equal(f.visits[1],'/sp?mode=oracle');f.context.doExport();assert.equal(f.visits[2],'/sp/export?mode=oracle');
 });
+
+test('SP and SPPH filters, reset and export stay in the displayed archive year', () => {
+    for (const kind of ['sp', 'spph']) {
+        const f = fixture(kind);
+        f.get('procurementYearScope').dataset.procurementYear = '2026';
+        f.fill();
+        f.context.doSearch();
+        assert.equal(f.query().get('tahun'), '2026');
+        f.context.doExport();
+        assert.equal(f.query().get('tahun'), '2026');
+        f.context.resetFilters();
+        assert.equal(f.visits[2], `/${kind}?tahun=2026`);
+    }
+});

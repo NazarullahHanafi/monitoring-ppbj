@@ -14,9 +14,9 @@ final class ProcurementWorkspace
     ];
 
     public const FILTERS = [
-        'ppbj' => ['search', 'uraian', 'amount', 'amount_fields', 'portofolio', 'buyer', 'penyedia_eksternal', 'general_registration', 'status_sla', 'progress', 'date_type', 'date_day', 'date_month', 'date_year', 'date_start', 'date_end', 'per_page'],
-        'sp' => ['search', 'pic', 'dari', 'sampai', 'mode'],
-        'spph' => ['search', 'pic', 'vendor', 'dari', 'sampai'],
+        'ppbj' => ['tahun', 'search', 'uraian', 'amount', 'amount_fields', 'portofolio', 'buyer', 'penyedia_eksternal', 'general_registration', 'status_sla', 'progress', 'date_type', 'date_day', 'date_month', 'date_year', 'date_start', 'date_end', 'per_page'],
+        'sp' => ['tahun', 'search', 'pic', 'dari', 'sampai', 'mode'],
+        'spph' => ['tahun', 'search', 'pic', 'vendor', 'dari', 'sampai'],
     ];
 
     public static function defaults(string $page): array

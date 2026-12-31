@@ -24,6 +24,13 @@
     }
     window.ProcurementFilters = {
         markDirty, apply,
+        today() {
+            const timezone = document.getElementById('procurementYearScope')?.dataset.timezone || 'Asia/Jakarta';
+            const date = new Intl.DateTimeFormat('en-CA', {
+                timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit'
+            });
+            return date.format(new Date());
+        },
         clear(ids) {
             if (!boundRoot || isLocked()) return;
             for (const id of Array.isArray(ids) ? ids : [ids]) {
@@ -42,6 +49,8 @@
             const url = new URL(path, window.location.origin);
             if (url.origin !== window.location.origin) return;
             url.search = query || '';
+            const year = document.getElementById('procurementYearScope')?.dataset.procurementYear;
+            if (year) url.searchParams.set('tahun', year);
             const current = new URL(window.location.href), frame = current.pathname.match(/^\/virtual-office\/hologram\/(sp|spph)$/);
             // Searches stay in their document frame; exports use the download route.
             if (frame && url.pathname === '/' + frame[1]) {

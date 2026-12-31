@@ -37,6 +37,7 @@ class PpbjController extends Controller
     // =====================
     public function index(Request $request)
     {
+        $procurementYear = $this->listYear($request);
         $query = DB::table('ppbj')
             ->select([
                 'id',
@@ -122,6 +123,7 @@ class PpbjController extends Controller
 
         $request->validate(['search' => 'nullable|string|max:255', 'amount' => 'nullable|string|max:150']);
         $moneyCriteria = \App\Support\PpbjListFilters::money($request);
+        \App\Support\ProcurementYear::apply($query, $procurementYear, 'ppbj.tgl_ppbj', 'ppbj.created_at');
         \App\Support\PpbjListFilters::apply($query, $request, fn ($part, $status) => $this->applyLiveSlaStatusFilter($part, $status));
         if ($request->filled('search')) {
             $searchContext = ['keyword' => trim($request->search), 'matched_fields' => [], 'all_fields' => array_values($searchFieldMap)];
@@ -262,8 +264,14 @@ class PpbjController extends Controller
             'filterPenyediaEksternals',
             'moneyCriteria',
             'collaborationMentionCount',
-            'searchContext'   // ← TAMBAHAN
+            'searchContext',
+            'procurementYear'
         ));
+    }
+
+    private function listYear(Request $request): int|string
+    {
+        return \App\Support\ProcurementYear::selected($request, ['search', 'uraian', 'date_type']);
     }
 
     public function archiveStatus(Request $request, $id, PrArchiveService $archiveService)
@@ -690,31 +698,7 @@ class PpbjController extends Controller
 
     private function nextGeneralRegistrationNumber(int $year): string
     {
-        $prefix = 'REG-UMUM/'.$year.'/';
-
-        $registrationQuery = DB::table('ppbj')
-            ->where('general_registration_number', 'like', $prefix.'%')
-            ->lockForUpdate();
-
-        // Produksi memakai MySQL/MariaDB: urutkan bagian sequence secara numerik
-        // supaya tetap benar ketika nomor melewati 999. SQLite dipakai pada test.
-        if (DB::connection()->getDriverName() === 'mysql') {
-            $registrationQuery->orderByRaw(
-                "CAST(SUBSTRING_INDEX(general_registration_number, '/', -1) AS UNSIGNED) DESC"
-            );
-        } else {
-            $registrationQuery->orderByDesc('general_registration_number');
-        }
-
-        $lastNumber = $registrationQuery->value('general_registration_number');
-
-        $next = 1;
-
-        if ($lastNumber && preg_match('/(\d+)$/', (string) $lastNumber, $matches)) {
-            $next = ((int) $matches[1]) + 1;
-        }
-
-        return $prefix.str_pad((string) $next, 3, '0', STR_PAD_LEFT);
+        return \App\Support\GeneralRegistrationNumber::next($year);
     }
 
     // =====================
@@ -1077,12 +1061,13 @@ class PpbjController extends Controller
     // =====================
     public function export(Request $request)
     {
+        $procurementYear = $this->listYear($request);
         $request->validate(['search' => 'nullable|string|max:255', 'amount' => 'nullable|string|max:150']);
         // Validasi sebelum stream dimulai agar kesalahan input tidak merusak CSV.
         \App\Support\PpbjListFilters::apply(DB::table('ppbj'), $request, fn ($part, $status) => $this->applyLiveSlaStatusFilter($part, $status));
         $filename = 'PPBJ_Export_'.now()->format('Ymd_His').'.csv';
 
-        return response()->streamDownload(function () use ($request) {
+        return response()->streamDownload(function () use ($request, $procurementYear) {
             $out = fopen('php://output', 'w');
             fprintf($out, chr(0xEF).chr(0xBB).chr(0xBF));
 
@@ -1136,6 +1121,7 @@ class PpbjController extends Controller
             ]);
 
             $query = Ppbj::query();
+            \App\Support\ProcurementYear::apply($query, $procurementYear, 'ppbj.tgl_ppbj', 'ppbj.created_at');
             \App\Support\PpbjListFilters::apply($query, $request, fn ($part, $status) => $this->applyLiveSlaStatusFilter($part, $status));
 
             if ($request->filled('date_type')) {
@@ -1767,7 +1753,7 @@ class PpbjController extends Controller
 
     private function formatGeneralRegistrationNumber(int $year, int $sequence): string
     {
-        return 'REG-UMUM/'.$year.'/'.str_pad((string) $sequence, 3, '0', STR_PAD_LEFT);
+        return \App\Support\GeneralRegistrationNumber::format($year, $sequence);
     }
 
     private function validatePpbjImportItem(array $item): array
@@ -2087,7 +2073,7 @@ class PpbjController extends Controller
     // Preserve existing integrations and cached routes during the controller transition.
     public function reportIndex()
     {
-        return app(PpbjReportController::class)->index();
+        return app(PpbjReportController::class)->index(request());
     }
 
     public function reportData(Request $request)

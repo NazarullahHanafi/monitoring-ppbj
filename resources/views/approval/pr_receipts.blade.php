@@ -103,10 +103,13 @@
         </div>
     @endif
 
+    @include('components.procurement-year', ['yearUrl' => $filterUrl, 'yearParams' => $frameParams, 'procurementYear' => $filters['tahun']])
+
     {{-- FILTER FORM --}}
     <form method="GET" action="{{ $filterUrl }}" id="approvalFilters"
         class="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-800 p-5 mb-6">
         @foreach($frameParams as $key => $value)<input type="hidden" name="{{ $key }}" value="{{ $value }}">@endforeach
+        <input type="hidden" name="tahun" value="{{ $filters['tahun'] }}">
         @if($errors->any())
             <div role="alert" class="mb-4 p-4 rounded-xl bg-red-50 dark:bg-red-900/20 text-red-800 dark:text-red-200">
                 @foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach
@@ -152,7 +155,7 @@
                     </svg>
                     Terapkan Filter
                 </button>
-                <a href="{{ $filterUrl.($frameParams ? '?'.http_build_query($frameParams) : '') }}" title="Hapus semua filter dan kembali ke PR yang menunggu approval"
+                <a href="{{ $filterUrl.'?'.http_build_query($frameParams + ['tahun' => $filters['tahun']]) }}" title="Hapus filter dalam tahun yang dipilih"
                     class="px-5 py-2.5 bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-semibold rounded-xl
                                                    hover:bg-gray-300 dark:hover:bg-gray-700 transition-all duration-200 flex items-center justify-center gap-2">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -641,7 +644,7 @@
                                             d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z">
                                         </path>
                                     </svg>
-                                    <p class="text-lg font-bold text-gray-700 dark:text-gray-300">Tidak ada PR yang cocok</p>
+                                    <p class="text-lg font-bold text-gray-700 dark:text-gray-300">{{ $filters['tahun'] === 'all' ? 'Tidak ada PR yang cocok' : 'Tidak ada pengajuan yang cocok untuk '.$filters['tahun'] }}</p>
                                     <p class="text-sm text-gray-500 dark:text-gray-600">Coba kata lain, pilih semua status, atau kurangi filter.</p>
                                 </div>
                             </td>

@@ -19,6 +19,7 @@ final class PpbjReportFilters
         public readonly array $vendors,
         public readonly int $page,
         public readonly int $perPage,
+        public readonly int|string $year,
     ) {}
 
     public static function fromRequest(Request $request): self
@@ -82,13 +83,17 @@ final class PpbjReportFilters
             ->filter(fn ($value) => $value !== '')->unique()->values()->all();
 
         return new self($period, $from, $until, $values('portofolio'), $values('vendor'),
-            (int) ($validated['page'] ?? 1), (int) ($validated['per_page'] ?? 50));
+            (int) ($validated['page'] ?? 1), (int) ($validated['per_page'] ?? 50),
+            ProcurementYear::selected($request, ['start_date']));
     }
 
     public function apply(Builder $query): Builder
     {
-        if ($this->from) {
+        ProcurementYear::apply($query, $this->year, 'tgl_ppbj', 'created_at');
+        if ($this->from && $this->year === ProcurementYear::ALL) {
             $query->where('created_at', '>=', $this->from)->where('created_at', '<', $this->until);
+        } elseif ($this->from && ($this->period !== 'yearly' || $this->from->year !== $this->year)) {
+            ProcurementYear::range($query, $this->from->toDateString(), $this->until->toDateString(), 'tgl_ppbj', 'created_at');
         }
         if ($this->portofolios) {
             $query->whereIn('portofolio', $this->portofolios);

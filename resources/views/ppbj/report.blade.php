@@ -3,7 +3,7 @@
 @section('title', 'Laporan PPBJ')
 
 @section('content')
-<div id="ppbjReport" data-read-url="{{ route('ppbj.report.data') }}" data-export-url="{{ route('ppbj.report.export') }}" data-timezone="{{ config('app.timezone') }}">
+<div id="ppbjReport" data-read-url="{{ route('ppbj.report.data') }}" data-export-url="{{ route('ppbj.report.export') }}" data-timezone="{{ config('app.timezone') }}" data-report-year="{{ $procurementYear }}">
     <div class="mb-6 animate-fade-in">
         <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300 text-xs font-bold uppercase tracking-wider mb-3">
             <span>Audit Report</span>
@@ -13,6 +13,8 @@
             Filter periode, portofolio, dan vendor untuk melihat total nilai PR/SP/BPG sebagai kebutuhan audit.
         </p>
     </div>
+
+    @include('components.procurement-year', ['yearUrl' => route('ppbj.report')])
 
     <form id="reportFilters" method="get" action="{{ route('ppbj.report') }}" novalidate class="bg-white dark:bg-gray-800 p-5 md:p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 mb-6 animate-slide-up">
         <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 mb-5">
@@ -211,7 +213,7 @@
 
     <div id="emptyState" class="hidden text-center py-12 report-card">
         <div class="text-5xl mb-3">-</div>
-        <p class="font-semibold text-gray-700 dark:text-gray-200">Tidak ada data untuk filter yang dipilih.</p>
+        <p class="font-semibold text-gray-700 dark:text-gray-200">{{ $procurementYear === 'all' ? 'Tidak ada data untuk filter yang dipilih.' : 'Tidak ada data yang cocok untuk '.$procurementYear.'.' }}</p>
         <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">Coba longgarkan filter portofolio, vendor, atau periode.</p>
     </div>
 </div>

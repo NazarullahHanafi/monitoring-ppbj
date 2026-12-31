@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\NotificationService;
 use App\Services\PrArchiveService;
 use App\Services\ProcurementJourneyService;
+use App\Support\ProcurementYear;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -28,6 +29,7 @@ class TorprController extends Controller
 {
     public function index(Request $request)
     {
+        $procurementYear = $this->listYear($request);
         $query = DB::table('torprs')
             ->select([
                 'torprs.id',
@@ -52,6 +54,8 @@ class TorprController extends Controller
                 'p.general_registered_at',
                 'gu.name as general_registered_by_name',
             ]);
+
+        ProcurementYear::apply($query, $procurementYear, 'torprs.tanggal_pr', 'torprs.created_at');
 
         // ✅ SEARCH
         if ($search = trim((string) $request->get('q', ''))) {
@@ -278,8 +282,14 @@ class TorprController extends Controller
             'editAccessRequests',
             'incomingEditRequestCount',
             'outgoingEditRequestCount',
-            'editPermissionLogs'
+            'editPermissionLogs',
+            'procurementYear'
         ));
+    }
+
+    private function listYear(Request $request): int|string
+    {
+        return ProcurementYear::selected($request, ['q', 'date_filter']);
     }
 
     /**
@@ -387,7 +397,9 @@ class TorprController extends Controller
 
         $limit = min(max((int) $request->integer('limit', 50), 10), 80);
 
-        $torprs = DB::table('torprs as t')
+        $query = DB::table('torprs as t');
+        ProcurementYear::apply($query, $this->listYear($request), 't.tanggal_pr', 't.created_at');
+        $torprs = $query
             ->select([
                 't.id',
                 't.nomor_pr',
@@ -2311,9 +2323,10 @@ class TorprController extends Controller
 
     public function exportFull(Request $request)
     {
+        $procurementYear = $this->listYear($request);
         $filename = 'TORPR_Export_Full_'.now()->format('Ymd_His').'.csv';
 
-        return response()->streamDownload(function () use ($request) {
+        return response()->streamDownload(function () use ($request, $procurementYear) {
             $out = fopen('php://output', 'w');
 
             // Tambahkan BOM (Byte Order Mark) agar Excel bisa baca UTF-8 dengan benar
@@ -2334,6 +2347,7 @@ class TorprController extends Controller
             ]);
 
             $query = Torpr::with(['createdBy', 'latestReceiptApproval']);
+            ProcurementYear::apply($query, $procurementYear, 'torprs.tanggal_pr', 'torprs.created_at');
 
             if ($request->filled('q')) {
                 $keyword = trim($request->q);

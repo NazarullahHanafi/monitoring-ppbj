@@ -16,8 +16,9 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class PpbjReportController extends Controller
 {
-    public function index(): Response
+    public function index(Request $request): Response
     {
+        $procurementYear = \App\Support\ProcurementYear::selected($request);
         $portofolios = Cache::remember('report_filter_portofolios', 300, function () {
             return collect(MasterPortofolio::orderBy('nama')->pluck('nama'))
                 ->merge(
@@ -52,7 +53,7 @@ class PpbjReportController extends Controller
                 ->values();
         });
 
-        return response()->view('ppbj.report', compact('portofolios', 'vendors'))->header('Cache-Control', 'private, no-store');
+        return response()->view('ppbj.report', compact('portofolios', 'vendors', 'procurementYear'))->header('Cache-Control', 'private, no-store');
     }
 
     public function data(Request $request): JsonResponse

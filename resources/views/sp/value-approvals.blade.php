@@ -12,7 +12,9 @@
     </header>
     @if(session('success')) <div class="pr-card" role="status">{{ session('success') }}</div> @endif
     @if($errors->any()) <div class="pr-alert" role="alert">{{ $errors->first() }}</div> @endif
+    @include('components.procurement-year', ['yearUrl' => route('sp.value-approvals'), 'yearParams' => ['status' => $status]])
     <form method="GET" class="pr-card pr-actions">
+        <input type="hidden" name="tahun" value="{{ $procurementYear }}">
         <label for="approvalStatus">Status pengajuan</label>
         <select name="status" id="approvalStatus" style="width:auto">
             @foreach(['pending'=>'Menunggu', 'approved'=>'Disetujui', 'rejected'=>'Ditolak', 'consumed'=>'Sudah digunakan'] as $key=>$label)

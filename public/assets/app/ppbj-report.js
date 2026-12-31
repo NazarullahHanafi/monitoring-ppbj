@@ -4,6 +4,8 @@
     if (!root || root.dataset.reportBound) return;
     root.dataset.reportBound = '1';
     const form = document.getElementById('reportFilters');
+    const reportYear = root.dataset.reportYear || 'all';
+    const defaultPeriod = reportYear === 'all' ? 'monthly' : 'yearly';
     const periodType = document.getElementById('periodType'), startDate = document.getElementById('startDate'), endDate = document.getElementById('endDate');
     const perPage = document.getElementById('reportPerPage'), previous = root.querySelector('[data-report-previous]'), next = root.querySelector('[data-report-next]');
     let current = null, epoch = 0, pagination = null, initial = true, exportTimer = null;
@@ -18,7 +20,9 @@
         return new Intl.DateTimeFormat('en-CA', {timeZone:root.dataset.timezone || 'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
     }
     function configurePeriod() {
-        const period = periodType.value, date = today();
+        const period = periodType.value;
+        const currentDate = today();
+        const date = reportYear === 'all' || currentDate.startsWith(reportYear + '-') ? currentDate : reportYear + '-01-01';
         startDate.removeAttribute('min'); startDate.removeAttribute('max'); startDate.required = true;
         if (period === 'yearly') {startDate.type = 'number'; startDate.min = '1000'; startDate.max = '9998'; startDate.step = '1'; startDate.value = date.slice(0,4);}
         else {startDate.type = period === 'monthly' ? 'month' : 'date'; startDate.min = period === 'monthly' ? '1000-01' : '1000-01-01'; startDate.max = period === 'monthly' ? '9998-12' : '9998-12-31'; startDate.value = period === 'monthly' ? date.slice(0,7) : date;}
@@ -30,6 +34,7 @@
         if (!window.FormUX?.validate(form)) return null;
         if (periodType.value === 'custom' && endDate.value < startDate.value) {window.FormUX.errors(form, {end_date:['Tanggal akhir harus sama dengan atau setelah tanggal awal.']}); return null;}
         const params = new URLSearchParams({period:periodType.value,start_date:startDate.value});
+        params.set('tahun', reportYear);
         if (periodType.value === 'custom') params.set('end_date', endDate.value);
         for (const [id,key] of [['portofolioFilter','portofolio[]'],['vendorFilter','vendor[]']]) {
             [...document.getElementById(id).selectedOptions].forEach(option => {if (option.value !== '') params.append(key, option.value);});
@@ -98,7 +103,7 @@
         return operation.promise;
     }
     function resetReportFilter() {
-        cancel(); window.FormUX?.clear(form); periodType.value = 'monthly'; configurePeriod(); perPage.value = '50';
+        cancel(); window.FormUX?.clear(form); periodType.value = defaultPeriod; configurePeriod(); perPage.value = '50';
         for (const id of ['portofolioFilter','vendorFilter']) [...document.getElementById(id).options].forEach(option => option.selected = false);
         return loadReport();
     }
@@ -217,5 +222,6 @@
     function escapeHtml(value) {
         return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[char]));
     }
+    periodType.value = defaultPeriod;
     configurePeriod(); if (!document.hidden) loadReport();
 })();

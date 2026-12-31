@@ -9,6 +9,7 @@
 @endpush
 
 @section('content')
+    @include('components.procurement-year', ['yearUrl' => request()->url(), 'yearParams' => request()->only('office_frame')])
     <div class="space-y-6">
 
         {{-- ── HEADER ─────────────────────────────────────────────── --}}
@@ -378,8 +379,8 @@
                             <tr id="emptyRow">
                                 <td colspan="8" class="px-4 py-16 text-center text-gray-400 dark:text-gray-500">
                                     <div class="flex flex-col items-center gap-3"><span class="text-5xl">📋</span>
-                                        <p class="font-medium">Belum ada data SPPH</p>
-                                        <p class="text-sm">Klik <strong>Tambah SPPH</strong> untuk memulai</p>
+                                        <p class="font-medium">{{ $procurementYear === 'all' ? 'Belum ada SPPH yang cocok' : 'Belum ada SPPH yang cocok untuk '.$procurementYear }}</p>
+                                        <p class="text-sm">Periksa filter atau pilih tahun lain untuk melihat dokumen sebelumnya.</p>
                                     </div>
                                 </td>
                             </tr>
@@ -987,7 +988,7 @@
             'onboardingSeen' => $onboardingSeen,
             'checkUrl' => route('spph.check-nomor'),
             'suggestUrl' => route('spph.suggest-nomor'),
-            'pollUrl' => route('spph.poll'),
+            'pollUrl' => route('spph.poll', ['tahun' => $procurementYear]),
             'presenceUrl' => route('spph.presence'),
             'presenceStartUrl' => route('spph.presence.start'),
             'presenceStopUrl' => route('spph.presence.stop'),

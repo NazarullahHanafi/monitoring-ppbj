@@ -46,6 +46,7 @@ class ProcurementWorkspaceController extends Controller
                 $filters[$key] = is_array($value) ? array_values(array_unique($values)) : $value;
             }
             $check = Request::create('/'.$page, 'GET', $filters);
+            \App\Support\ProcurementYear::selected($check);
             if ($page === 'ppbj') {
                 $check->validate(['search' => 'nullable|string|max:255', 'amount' => 'nullable|string|max:150', 'date_type' => 'nullable|in:daily,monthly,yearly,range',
                     'date_day' => 'nullable|date_format:Y-m-d', 'date_month' => 'nullable|date_format:Y-m', 'date_year' => 'nullable|integer|between:1900,2200',

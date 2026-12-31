@@ -390,6 +390,7 @@
             document.getElementById('addRows').innerHTML = '';
             addRow('add');
             document.getElementById('addForm').reset();
+            document.getElementById('tanggalSpphInput').value = window.ProcurementFilters.today();
             document.getElementById('nomorStatus').innerHTML = '';
             $('#vendorSelect').val(null).trigger('change');
             renderVendorUsagePanel('vendorSelect', 'vendorUsagePanel');
